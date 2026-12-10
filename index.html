@@ -52,6 +52,7 @@
         <div class="dialogue-meta"><span id="dialogue-role">CITIZEN</span><span id="dialogue-progress">01 / 03</span></div>
         <h3 id="dialogue-name">MARA</h3>
         <p id="dialogue-text"></p>
+        <div class="dialogue-choices" id="dialogue-choices"></div>
         <div class="dialogue-foot"><span>FIELD TESTIMONY // RECORDED</span><button class="dialogue-next" id="dialogue-next"><span>KEEP LISTENING</span><b>↗</b></button></div>
       </div>
     </div>
@@ -95,8 +96,11 @@
         <p id="puzzle-clue">Three tones. One remembered sequence.</p>
         <div class="tone-row" id="tone-row"></div>
         <div class="puzzle-feedback" id="puzzle-feedback">Use the clue. Set the three tones in order.</div>
-        <button class="primary-button puzzle-submit" id="puzzle-submit"><span>SUBMIT SEQUENCE</span><b>↗</b></button>
-        <div class="puzzle-foot">HINTS ARE LEFT IN THE WORLD. LOOK AROUND.</div>
+        <div class="puzzle-actions">
+          <button class="puzzle-hint" id="puzzle-hint" type="button"><span id="puzzle-hint-label">REQUEST HINT</span><b id="puzzle-hint-count">30s</b></button>
+          <button class="primary-button puzzle-submit" id="puzzle-submit"><span>SUBMIT SEQUENCE</span><b>↗</b></button>
+        </div>
+        <div class="puzzle-foot">HINTS RECHARGE AFTER 30 SECONDS.</div>
       </div>
     </div>
 
