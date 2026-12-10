@@ -1341,19 +1341,23 @@ function openPerimeterGate(){
 function makeNpc(o){
   const rig=buildHuman(o);
   const g=new THREE.Group();g.position.set(o.x,0,o.z);g.userData.dynamic=true;g.add(rig.root);world.add(g);
-  if(o.pose==='slumped'){rig.body.rotation.z=.28;rig.body.position.y=-.12;rig.root.rotation.z=.06}
-  if(o.pose==='lying'){rig.root.rotation.z=Math.PI/2.15;rig.root.position.set(.55,.16,0);g.rotation.y=o.yaw??-.5}
+  if(o.pose==='slumped'){rig.body.rotation.z=.12;rig.body.position.y=-.04;rig.root.rotation.z=.035}
+  if(o.pose==='lying'){rig.root.rotation.z=Math.PI/2.35;rig.root.position.set(.28,.09,0);g.rotation.y=o.yaw??-.5}
   else g.rotation.y=o.yaw??(rand()*Math.PI*2);
   const label=makeLabel(o.name,o.accent||'#d4ef6a');
-  label.position.set(o.pose==='lying'?.9:0,o.pose==='lying'?1.2:2.45,0);label.scale.set(3.1,.78,1);label.userData.labelType='npc';g.add(label);
-  const obj={id:o.id,name:o.name,x:o.x,z:o.z,type:'npc',role:o.role,lines:o.lines.slice(),group:g,rig,pose:o.pose||'stand',talkCount:0,talkClock:0,idlePhase:rand()*8,homeYaw:g.rotation.y,homeX:o.x,homeZ:o.z,walkTarget:null,activityTimer:rand()*2,activityClock:rand()*8,active:false,interactRange:3.6};
+  label.position.set(o.pose==='lying'?.45:0,o.pose==='lying'?1.55:2.45,0);label.scale.set(3.1,.78,1);label.userData.labelType='npc';g.add(label);
+  const obj={id:o.id,name:o.name,x:o.x,z:o.z,type:'npc',role:o.role,lines:o.lines.slice(),choices:o.choices||null,replies:o.replies||null,group:g,rig,pose:o.pose||'stand',talkCount:0,talkClock:0,idlePhase:rand()*8,homeYaw:g.rotation.y,homeX:o.x,homeZ:o.z,walkTarget:null,activityTimer:rand()*2,activityClock:rand()*8,active:false,interactRange:3.6};
   entities.push(obj);return obj;
 }
-makeNpc({id:'npc-mara',name:'MARA',x:-31,z:17.4,role:'ARCHIVE KEEPER',skin:'#b98f6e',hair:'#b8b0a2',hairStyle:'bun',outfit:'coat',cloth:'#7d6653',eyes:'#5c4a3a',accent:'#ffb37e',accessory:'scarf',lines:[
+makeNpc({id:'npc-mara',name:'MARA',x:-31,z:17.4,role:'ARCHIVE KEEPER',skin:'#b98f6e',hair:'#b8b0a2',hairStyle:'bun',outfit:'coat',cloth:'#7d6653',eyes:'#5c4a3a',accent:'#ffb37e',accessory:'scarf',choices:[['Ask about the pass','Where should I begin?'],['Ask about the archive','What happened to this place?']],replies:[
+  'Begin with the scratched ration order: MID, LOW, HUSH. The terminal expects each tone in sequence.',
+  'The archive was forgotten by the city, but never emptied. Keep your voice low; scanners listen for patterns.'],lines:[
   'The archive used to smell of rain and ticket ink. Now it remembers only the people who never came back.',
   'The pass is behind the desk. The terminal wants the old ration order: middle shelf, low shelf, hush.',
   'The lower city learned to speak in sequences. It was the only language the scanners never bothered to learn.']});
-makeNpc({id:'npc-pell',name:'PELL',x:33.4,z:6.15,role:'SIGNAL ENGINEER',skin:'#b78966',hair:'#40342c',hairStyle:'crop',outfit:'uniform',cloth:'#53635f',eyes:'#5c4433',accent:'#9fe4d4',accessory:'bandage',pose:'slumped',lines:[
+makeNpc({id:'npc-pell',name:'PELL',x:33.4,z:6.15,role:'SIGNAL ENGINEER',skin:'#b78966',hair:'#40342c',hairStyle:'crop',outfit:'uniform',cloth:'#53635f',eyes:'#5c4433',accent:'#9fe4d4',accessory:'bandage',pose:'slumped',choices:[['Ask about Relay 01','Where is the first relay?'],['Ask about the promises','Which numbers belong to the middle-tier relay?']],replies:[
+  'The first relay is south of the low quarter plaza. The call is LOW, HIGH, HUSH.',
+  'Clean street is 3, locked door is 1, and quiet voice is 5. Set all three dials in that order.'],lines:[
   'I ran the eastern line until the scanners started counting us like inventory.',
   'The Signal House is middle-tier property now. Their relay wants three promises, not three tones.',
   'Clean street, locked door, quiet voice. Number them in order and the current moves north.']});
@@ -1365,7 +1369,9 @@ makeNpc({id:'npc-ren',name:'REN',x:15.6,z:-19.8,role:'INJURED COURIER',skin:'#c0
   'A patrol clipped me crossing into the middle tier. They apologised. Then they billed me for the drone.',
   'Relay 01 still answers if you give it the low quarter’s old call: low, high, hush.',
   'The gate is not a door. It is a receipt. You have to prove you are worth opening.']});
-makeNpc({id:'npc-noma',name:'NOMA',x:7.4,z:-56.4,role:'NEARLY GONE',skin:'#9c7458',hair:'#2e2724',hairStyle:'long',outfit:'rags',cloth:'#4b514b',eyes:'#4d3a2d',accent:'#ff906c',pose:'lying',lines:[
+makeNpc({id:'npc-noma',name:'NOMA',x:7.4,z:-56.4,role:'NEARLY GONE',skin:'#9c7458',hair:'#2e2724',hairStyle:'long',outfit:'rags',cloth:'#4b514b',eyes:'#4d3a2d',accent:'#ff906c',pose:'lying',choices:[['Ask how to proceed','What should I do next?'],['Ask about the river','Can you still hear it?']],replies:[
+  'Restore the Spire relay. Leave the inner core dark and bring the outer rings online.',
+  'I remember the river more clearly than my own name. Follow the green, even when the city says no.'],lines:[
   'I can see the green from here. Just a sliver over the wall.',
   'The rich built their spire so high they cannot see us anymore. That was the point.',
   'Go. Tell the river I remember it.']});
@@ -1401,7 +1407,9 @@ makeNpc({id:'npc-hale',name:'HALE',x:-12,z:2,role:'TIER BROKER',skin:'#b48a6b',h
   'The middle tier sells the illusion of arrival. Most of us are still paying for the elevator.',
   'There is a ledger in the Signal House. It connects every tier’s price to the same quiet number.',
   'A pass is just a receipt that learned to walk. Do not let them see you limping.']});
-makeNpc({id:'npc-seraphine',name:'SERAPHINE',x:32,z:-50,role:'SPIRE DIRECTOR',skin:'#d0a586',hair:'#e6dfce',hairStyle:'long',outfit:'dress',cloth:'#2f3b3e',eyes:'#7b6a45',accent:'#e2c477',lines:[
+makeNpc({id:'npc-seraphine',name:'SERAPHINE',x:32,z:-50,role:'SPIRE DIRECTOR',skin:'#d0a586',hair:'#e6dfce',hairStyle:'long',outfit:'dress',cloth:'#2f3b3e',eyes:'#7b6a45',accent:'#e2c477',choices:[['Ask about Relay 03','How should the final circuit be set?'],['Ask about the gate','What keeps it closed?']],replies:[
+  'Light the two outer circuits. Leave the inner west and core dark. Then submit the pattern.',
+  'The gate is closed by debt and habit. Restore all three relays and it will remember another way to open.'],lines:[
   'From up here the lower city looks like weather. Something to be managed.',
   'The relay is a private circuit. Outer rings lit, inner ring dark. The dark is where we keep the cost.',
   'The gate was never locked for us. It was locked for the version of us that might come back.']});
@@ -1779,16 +1787,43 @@ $('#mission-toggle').onclick=()=>setMissionCollapsed(!missionCard.classList.cont
 function showToast(text){$('#toast-text').textContent=text;$('#toast').classList.add('show');clearTimeout(showToast.timer);showToast.timer=setTimeout(()=>$('#toast').classList.remove('show'),3000)}
 let subtitleTimer;
 function say(text){const e=$('#subtitle');e.textContent=text;e.classList.add('show');clearTimeout(subtitleTimer);subtitleTimer=setTimeout(()=>e.classList.remove('show'),5200)}
-function renderDialogue(){if(!dialogueNpc)return;$('#dialogue-role').textContent=dialogueNpc.role;$('#dialogue-name').textContent=dialogueNpc.name;$('#dialogue-text').textContent=dialogueNpc.lines[dialogueIndex];$('#dialogue-progress').textContent=`${String(dialogueIndex+1).padStart(2,'0')} / ${String(dialogueNpc.lines.length).padStart(2,'0')}`;$('#dialogue-next span').textContent=dialogueIndex===dialogueNpc.lines.length-1?'LEAVE':'KEEP LISTENING';audio.blip(dialogueNpc.name.charCodeAt(0)+dialogueIndex);const blipCode=dialogueNpc.name.charCodeAt(1);for(let i=0;i<2;i++)setTimeout(()=>audio.blip(blipCode+i),90+i*110)}
+let dialogueMode='listen',dialogueReplyIndex=-1;
+function renderDialogue(){
+  if(!dialogueNpc)return;
+  $('#dialogue-role').textContent=dialogueNpc.role;
+  $('#dialogue-name').textContent=dialogueNpc.name;
+  const choices=$('#dialogue-choices');choices.innerHTML='';
+  if(dialogueMode==='reply'&&dialogueReplyIndex>=0){
+    const replies=dialogueNpc.replies||[];
+    $('#dialogue-text').textContent=replies[dialogueReplyIndex]||dialogueNpc.lines[dialogueIndex];
+    $('#dialogue-progress').textContent='RESPONSE';
+    $('#dialogue-next span').textContent='KEEP TALKING';
+  }else{
+    $('#dialogue-text').textContent=dialogueNpc.lines[dialogueIndex];
+    $('#dialogue-progress').textContent=`${String(dialogueIndex+1).padStart(2,'0')} / ${String(dialogueNpc.lines.length).padStart(2,'0')}`;
+    $('#dialogue-next span').textContent=dialogueIndex===dialogueNpc.lines.length-1?'LEAVE':'KEEP LISTENING';
+  }
+  if(dialogueMode==='listen'){
+    const prompts=(dialogueNpc.choices||[
+      ['Ask for advice','What should I watch for here?'],
+      ['Ask about the city','What is really keeping everyone here?']
+    ]);
+    for(const [label,reply] of prompts){const b=document.createElement('button');b.type='button';b.className='dialogue-choice';b.textContent=label;b.onclick=()=>chooseDialogue(reply);choices.append(b)}
+  }
+  audio.blip(dialogueNpc.name.charCodeAt(0)+dialogueIndex);
+  const blipCode=dialogueNpc.name.charCodeAt(1);for(let i=0;i<2;i++)setTimeout(()=>audio.blip(blipCode+i),90+i*110)
+}
+function chooseDialogue(reply){dialogueMode='reply';dialogueReplyIndex=dialogueIndex%safeReplies(dialogueNpc).length;renderDialogue();say(reply)}
+function safeReplies(npc){return npc.replies&&npc.replies.length?npc.replies:['People protect what they are afraid to lose.','The city keeps answers small enough to control.','Trust the directions, but verify the locks.']}
 function setNpcLabelVisible(npc,visible){if(!npc)return;for(const c of npc.group.children)if(c.isSprite)c.visible=visible}
 function openDialogue(npc){
-  dialogueOpen=true;dialogueNpc=npc;dialogueIndex=0;npc.talkCount=(npc.talkCount||0)+1;npc.talkClock=0;
+  dialogueOpen=true;dialogueNpc=npc;dialogueIndex=0;dialogueMode='listen';dialogueReplyIndex=-1;npc.talkCount=(npc.talkCount||0)+1;npc.talkClock=0;
   npc.group.rotation.y=Math.atan2(player.position.x-npc.x,player.position.z-npc.z);
   setNpcLabelVisible(npc,false);$('#interact-hint').classList.remove('visible');$('#dialogue-screen').classList.remove('hidden');
   $('.dialogue-card').classList.add('bubble');positionDialogueBubble();document.exitPointerLock?.();renderDialogue();
 }
-function closeDialogue(){if(!dialogueOpen)return;setNpcLabelVisible(dialogueNpc,true);dialogueOpen=false;dialogueNpc=null;dialogueIndex=0;$('#dialogue-screen').classList.add('hidden');$('.dialogue-card').classList.remove('bubble','offscreen')}
-function advanceDialogue(){if(!dialogueOpen)return;if(dialogueIndex<dialogueNpc.lines.length-1){dialogueIndex++;renderDialogue()}else closeDialogue()}
+function closeDialogue(){if(!dialogueOpen)return;setNpcLabelVisible(dialogueNpc,true);dialogueOpen=false;dialogueNpc=null;dialogueIndex=0;dialogueMode='listen';dialogueReplyIndex=-1;$('#dialogue-choices').innerHTML='';$('#dialogue-screen').classList.add('hidden');$('.dialogue-card').classList.remove('bubble','offscreen')}
+function advanceDialogue(){if(!dialogueOpen)return;if(dialogueMode==='reply'){dialogueMode='listen';dialogueReplyIndex=-1;renderDialogue();return}if(dialogueIndex<dialogueNpc.lines.length-1){dialogueIndex++;renderDialogue()}else closeDialogue()}
 const bubbleWorld=new THREE.Vector3(),bubbleNdc=new THREE.Vector3();
 function positionDialogueBubble(){
   if(!dialogueOpen||!dialogueNpc)return;
@@ -1836,6 +1871,24 @@ function interiorNameAt(x,z){
 }
 // ----- Puzzles: tones, promises, and power routing -----
 const toneNames=['LOW','MID','HIGH','HUSH'],toneIcons=['⌄','◇','△','≋'];
+let hintCooldown=0,hintTimer=null;
+function puzzleHintText(ent){
+  if(ent.puzzle==='tone')return ent.type==='archive'?'Set the second slot LOW, then follow the scratched sequence exactly.':'For the relay tones, read the clue left to right: '+toneNames[ent.code[0]]+' → '+toneNames[ent.code[1]]+' → '+toneNames[ent.code[2]]+'.';
+  if(ent.puzzle==='dial')return 'Set CLEAN STREET to 3, LOCKED DOOR to 1, and QUIET VOICE to 5.';
+  return 'Only OUTER WEST and OUTER EAST stay ON; INNER WEST and CORE stay OFF.';
+}
+function updateHintCooldown(){
+  const btn=$('#puzzle-hint'),label=$('#puzzle-hint-label'),count=$('#puzzle-hint-count');
+  if(!btn||!label||!count)return;
+  if(hintCooldown>0){btn.disabled=true;label.textContent='HINT RECHARGING';count.textContent=hintCooldown+'s'}
+  else{btn.disabled=false;label.textContent='REQUEST HINT';count.textContent='READY'}
+}
+function usePuzzleHint(){
+  if(hintCooldown>0||!puzzleEntity)return;
+  $('#puzzle-feedback').textContent=puzzleHintText(puzzleEntity);
+  hintCooldown=30;updateHintCooldown();clearInterval(hintTimer);
+  hintTimer=setInterval(()=>{hintCooldown=Math.max(0,hintCooldown-1);updateHintCooldown();if(hintCooldown===0){clearInterval(hintTimer);hintTimer=null}},1000);
+}
 function openPuzzle(ent){
   puzzleEntity=ent;document.exitPointerLock?.();tones=[-1,-1,-1];dials=[1,1,1];circuits=[0,0,0,0];
   const body=$('#tone-row');body.innerHTML='';body.className='tone-row';
@@ -1855,6 +1908,8 @@ function openPuzzle(ent){
     for(let i=0;i<4;i++){const b=document.createElement('button');b.className='switch-button';b.dataset.slot=i;b.innerHTML='<b>OFF</b><span>'+labels[i]+'</span>';b.onclick=()=>toggleCircuit(i);body.append(b)}
   }
   $('#puzzle-screen').classList.remove('hidden');
+  $('#puzzle-hint').onclick=usePuzzleHint;
+  updateHintCooldown();
 }
 function cycleTone(i){tones[i]=(tones[i]+1)%4;const b=$(`#tone-row [data-slot="${i}"]`);b.classList.add('selected');b.innerHTML=`<b>${toneIcons[tones[i]]}</b><span>${toneNames[tones[i]]}</span>`}
 function cycleDial(i){dials[i]=dials[i]%6+1;const b=$(`#tone-row [data-slot="${i}"]`);const labels=['CLEAN STREET','LOCKED DOOR','QUIET VOICE'];b.innerHTML=`<b>0${dials[i]}</b><span>${labels[i]}</span>`}
@@ -2291,13 +2346,13 @@ function animateHumans(dt,t){
       rig.arms[0].rotation.z+=(.2-rig.arms[0].rotation.z)*damp;rig.arms[1].rotation.z+=(-.2-rig.arms[1].rotation.z)*damp;
       rig.head.rotation.y+=(Math.sin(t*.35+e.idlePhase)*.24-rig.head.rotation.y)*damp;
       rig.head.rotation.x+=(Math.sin(t*.7+e.idlePhase)*.045-rig.head.rotation.x)*damp;
-      rig.body.rotation.z+=((e.pose==='slumped'?.18:0)-rig.body.rotation.z)*damp;
+      rig.body.rotation.z+=((e.pose==='slumped'?.10:0)-rig.body.rotation.z)*damp;
       rig.body.rotation.x+=(0-rig.body.rotation.x)*damp;
     }else if(plan.type==='work'){
       const settle=1-Math.exp(-dt*4.2);
       rig.body.position.y+=((baseY-(plan.crouch||0))-rig.body.position.y)*settle;
       rig.body.rotation.x+=((plan.crouch?plan.crouch*.8:0)-rig.body.rotation.x)*settle;
-      rig.body.rotation.z+=((e.pose==='slumped'?.16:0)-rig.body.rotation.z)*damp;
+      rig.body.rotation.z+=((e.pose==='slumped'?.10:0)-rig.body.rotation.z)*damp;
       const cycle=Math.sin(e.activityClock*2.6+e.idlePhase);
       rig.arms[0].rotation.x+=((-0.52+cycle*.34)-rig.arms[0].rotation.x)*damp;
       rig.arms[1].rotation.x+=((-0.46-cycle*.3)-rig.arms[1].rotation.x)*damp;
@@ -2309,7 +2364,7 @@ function animateHumans(dt,t){
     }else{
       const settle=1-Math.exp(-dt*2.4);
       rig.body.position.y+=(baseY+Math.sin(t*1.15+e.idlePhase)*.012-rig.body.position.y)*settle;
-      rig.body.rotation.z+=((e.pose==='slumped'?.28:0)-rig.body.rotation.z)*damp;
+      rig.body.rotation.z+=((e.pose==='slumped'?.12:0)-rig.body.rotation.z)*damp;
       rig.body.rotation.x+=(0-rig.body.rotation.x)*damp;
       rig.head.rotation.x+=(Math.sin(t*.7+e.idlePhase)*.08-rig.head.rotation.x)*damp;
       rig.head.rotation.y+=(Math.sin(t*.45+e.idlePhase)*.22-rig.head.rotation.y)*damp;
