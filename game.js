@@ -109,19 +109,30 @@ const audio=(()=>{
   }
   function crow(volume=1){
     if(!ctx||muted)return;const now=ctx.currentTime;
-    const caw=(when,offset)=>{
-      const o=ctx.createOscillator(),f=ctx.createBiquadFilter(),g=ctx.createGain();
-      o.type='sawtooth';
-      o.frequency.setValueAtTime(760+offset,now+when);
-      o.frequency.exponentialRampToValueAtTime(560+offset,now+when+.05);
-      o.frequency.exponentialRampToValueAtTime(320+offset,now+when+.24);
-      f.type='bandpass';f.frequency.value=1280;f.Q.value=1.15;
-      g.gain.setValueAtTime(.0001,now+when);g.gain.linearRampToValueAtTime(.15*volume,now+when+.012);
-      g.gain.exponentialRampToValueAtTime(.0008,now+when+.29);
-      o.connect(f).connect(g).connect(sfxBus);o.start(now+when);o.stop(now+when+.33);
-      noiseBurst(.08,{gain:.055*volume,freq:2100,q:.95,when:when+.02});
+    const caw=(when,duration,base)=>{
+      const start=now+when,end=start+duration;
+      // A rough, descending croak: a wavering fundamental under a breathy,
+      // formant-like noise layer keeps it from sounding like a clean synth beep.
+      const o=ctx.createOscillator(),toneFilter=ctx.createBiquadFilter(),toneGain=ctx.createGain();
+      o.type='sawtooth';o.frequency.setValueAtTime(base,start);
+      o.frequency.exponentialRampToValueAtTime(base*.72,start+duration*.22);
+      o.frequency.exponentialRampToValueAtTime(base*.48,end);
+      toneFilter.type='bandpass';toneFilter.frequency.setValueAtTime(980,start);
+      toneFilter.frequency.exponentialRampToValueAtTime(690,end);toneFilter.Q.value=.8;
+      toneGain.gain.setValueAtTime(.0001,start);toneGain.gain.linearRampToValueAtTime(.09*volume,start+.018);
+      toneGain.gain.exponentialRampToValueAtTime(.0008,end);
+      o.connect(toneFilter).connect(toneGain).connect(sfxBus);o.start(start);o.stop(end+.02);
+
+      const rasp=ctx.createBufferSource(),raspFilter=ctx.createBiquadFilter(),raspGain=ctx.createGain();
+      rasp.buffer=noiseBuffer;raspFilter.type='bandpass';raspFilter.frequency.setValueAtTime(1450,start);
+      raspFilter.frequency.exponentialRampToValueAtTime(880,end);raspFilter.Q.value=1.25;
+      raspGain.gain.setValueAtTime(.0001,start);raspGain.gain.linearRampToValueAtTime(.12*volume,start+.02);
+      raspGain.gain.exponentialRampToValueAtTime(.0008,end);
+      rasp.connect(raspFilter).connect(raspGain).connect(sfxBus);rasp.start(start);rasp.stop(end+.02);
     };
-    caw(0,0);caw(.17,-55);
+    caw(0,.27,430+Math.random()*65);
+    caw(.23,.31,390+Math.random()*75);
+    caw(.59,.24,450+Math.random()*55);
   }
   function crackle(volume=1){
     if(!ctx||muted)return;const now=ctx.currentTime;if(now-lastCrackle<.09)return;lastCrackle=now;
@@ -1991,8 +2002,8 @@ document.addEventListener('keyup',e=>keys[e.code]=false);
 document.addEventListener('pointerlockchange',()=>pointerLocked=document.pointerLockElement===canvas);
 document.addEventListener('mousemove',e=>{
   if(!pointerLocked)return;
-  yaw-=e.movementX*.0024*lookSensitivity;
-  pitch=THREE.MathUtils.clamp(pitch+e.movementY*.0017*lookSensitivity,-.5,1.02);
+  yaw-=e.movementX*.0027*lookSensitivity;
+  pitch=THREE.MathUtils.clamp(pitch-e.movementY*.0019*lookSensitivity,-.5,1.02);
 });
 function isMobile(){return matchMedia('(max-width: 700px)').matches||('ontouchstart'in window)}
 if(isMobile())document.body.classList.add('mobile');
@@ -2016,8 +2027,8 @@ lookSurface.addEventListener('pointermove',e=>{
   const dx=e.clientX-lookDrag.x,dy=e.clientY-lookDrag.y;
   lookDrag.x=e.clientX;lookDrag.y=e.clientY;lookDrag.moved+=Math.abs(dx)+Math.abs(dy);
   const sens=(e.pointerType==='touch'?1.15:1)*lookSensitivity;
-  yaw-=dx*.0042*sens;
-  pitch=THREE.MathUtils.clamp(pitch-dy*.0030*sens,-.5,1.02);
+  yaw-=dx*.0046*sens;
+  pitch=THREE.MathUtils.clamp(pitch-dy*.0033*sens,-.5,1.02);
   if(e.cancelable)e.preventDefault();
 },{passive:false});
 function endLookDrag(e){
@@ -2104,6 +2115,15 @@ function collidesAt(x,z,r=PLAYER_RADIUS,kind=null){
 const playerMotion={speed:0,dirX:0,dirZ:1,anim:0,idle:0};
 function updatePlayerPose(dt,moving,speed){
   const damp=1-Math.exp(-dt*(moving?15:9));
+  const lookHeading=yaw+Math.PI;
+  let relativeYaw=Math.atan2(Math.sin(lookHeading-player.rotation.y),Math.cos(lookHeading-player.rotation.y));
+  // The head tracks the camera through a broad shoulder-check range. Once
+  // yaw is farther than ~62°, the body eases around behind it smoothly.
+  const headYaw=THREE.MathUtils.clamp(relativeYaw,-1.08,1.08);
+  if(Math.abs(relativeYaw)>1.08){
+    player.rotation.y+=relativeYaw*(1-Math.exp(-dt*2.8));
+    relativeYaw=Math.atan2(Math.sin(lookHeading-player.rotation.y),Math.cos(lookHeading-player.rotation.y));
+  }
   playerMotion.anim+=dt*(moving?6.0+speed*1.15:1.15);
   playerMotion.idle+=dt;
   const gait=Math.min(1,speed/6.2);
@@ -2125,8 +2145,10 @@ function updatePlayerPose(dt,moving,speed){
   playerRig.body.position.y+=(bob-playerRig.body.position.y)*damp;
   playerRig.body.rotation.x+=(lean-playerRig.body.rotation.x)*damp;
   playerRig.body.rotation.z+=(((moving?swing*.018:breath*.004))-playerRig.body.rotation.z)*damp;
-  playerRig.head.rotation.x+=((moving?-lean*.35:Math.sin(playerMotion.idle*.8)*.018)-playerRig.head.rotation.x)*damp;
-  playerRig.head.rotation.y+=(((moving?Math.sin(playerMotion.anim*.5)*.055:Math.sin(playerMotion.idle*.33)*.08))-playerRig.head.rotation.y)*damp;
+  const headPitch=THREE.MathUtils.clamp(pitch,-.5,1.02);
+  const idlePitch=moving?-lean*.35:Math.sin(playerMotion.idle*.8)*.018;
+  playerRig.head.rotation.x+=(headPitch*-1+idlePitch-playerRig.head.rotation.x)*damp;
+  playerRig.head.rotation.y+=(headYaw-playerRig.head.rotation.y)*damp;
 }
 function movePlayer(dt){
   const forward=(keys.KeyW||keys.ArrowUp||touchKeys.KeyW?1:0)-(keys.KeyS||keys.ArrowDown||touchKeys.KeyS?1:0);
