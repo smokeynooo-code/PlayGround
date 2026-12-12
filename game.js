@@ -1762,7 +1762,7 @@ const objectives=[
   {title:'Find the Way Out',desc:'The gate has the current it needs. Walk beyond the city wall and see what waits.',text:'Reach the gate',target:exit,chapter:3},
   {title:'The world is yours',desc:'You made it outside. There is no map for what comes next.',text:'Keep walking',target:null,chapter:3}
 ];
-let objectiveIndex=0,pass=false,solved=new Set(),fragments=0,nearby=null,puzzleEntity=null,tones=[-1,-1,-1],dials=[1,1,1],circuits=[0,0,0,0],isStarted=false,gameEnded=false,dialogueOpen=false,dialogueNpc=null,dialogueIndex=0,currentChapter=0,chapterTimer=null;
+let objectiveIndex=0,pass=false,solved=new Set(),fragments=0,nearby=null,puzzleLock=null,isStarted=false,gameEnded=false,dialogueOpen=false,dialogueNpc=null,dialogueIndex=0,currentChapter=0,chapterTimer=null;
 const $=s=>document.querySelector(s);
 function showChapter(n){
   const c=chapters[n-1];const b=$('#chapter-banner');if(!b)return;
@@ -1869,14 +1869,156 @@ function interiorNameAt(x,z){
   if(Math.abs(x-28)<9.5&&Math.abs(z+52)<9)return 'AURELIS SPIRE';
   return 'THE LOW QUARTER';
 }
-// ----- Puzzles: tones, promises, and power routing -----
+// ----- Puzzles: data-driven lock and puzzle-type registries -----
+// Adding a puzzle type: add PUZZLE_TYPES.<name> with reset(), render(container, lock, api)
+// and check(state, lock), plus optional fail(state, lock) and hint. render() builds
+// the controls; call api.feedback(text) for the clue line and api.autoCheck() after a
+// self-solving tap. Adding a lock: add LOCKS.<id> = {id, type, title, clue, code,
+// onSolve(lock)} and call openPuzzle(LOCKS.<id>) from the world entity. `code` is passed
+// to type.check; pipeConnect expects a 4x4 grid of {t:'straight'|'corner'|'tee'|'empty', r:0..3}.
 const toneNames=['LOW','MID','HIGH','HUSH'],toneIcons=['⌄','◇','△','≋'];
-let hintCooldown=0,hintTimer=null;
-function puzzleHintText(ent){
-  if(ent.puzzle==='tone')return ent.type==='archive'?'Set the second slot LOW, then follow the scratched sequence exactly.':'For the relay tones, read the clue left to right: '+toneNames[ent.code[0]]+' → '+toneNames[ent.code[1]]+' → '+toneNames[ent.code[2]]+'.';
-  if(ent.puzzle==='dial')return 'Set CLEAN STREET to 3, LOCKED DOOR to 1, and QUIET VOICE to 5.';
-  return 'Only OUTER WEST and OUTER EAST stay ON; INNER WEST and CORE stay OFF.';
+const PIPE_DIRS=['N','E','S','W'],PIPE_INDEX={N:0,E:1,S:2,W:3},PIPE_OPPOSITE={N:'S',E:'W',S:'N',W:'E'};
+const PIPE_BASE={straight:['N','S'],corner:['N','E'],tee:['N','E','W'],empty:[]};
+function pipeDirs(tile,rot){return (PIPE_BASE[tile?.t]||[]).map(d=>PIPE_DIRS[(PIPE_INDEX[d]+(rot|0))%4])}
+function pipeStartState(lock){return lock.code.map(row=>row.map(cell=>cell.r||0))}
+function pipeTrace(state,lock){
+  const out={live:new Set(),done:false};
+  const rows=lock.code.length,cols=lock.code[0]?.length||0;
+  if(rows<2||cols<1||!state||!pipeDirs(lock.code[1][0],state[1][0]).includes('W'))return out;
+  const queue=[{r:1,c:0}];out.live.add('1,0');
+  while(queue.length){
+    const cur=queue.shift();
+    for(const d of pipeDirs(lock.code[cur.r][cur.c],state[cur.r][cur.c])){
+      if(d==='E'&&cur.c===cols-1){out.done=true;continue}
+      const nr=cur.r+(d==='S'?1:d==='N'?-1:0),nc=cur.c+(d==='E'?1:d==='W'?-1:0);
+      if(nr<0||nr>=rows||nc<0||nc>=cols)continue;
+      const key=nr+','+nc;
+      if(out.live.has(key))continue;
+      if(!pipeDirs(lock.code[nr][nc],state[nr][nc]).includes(PIPE_OPPOSITE[d]))continue;
+      out.live.add(key);queue.push({r:nr,c:nc});
+    }
+  }
+  return out;
 }
+function pipeSvg(dirs){
+  const ends={N:'50 4',E:'96 50',S:'50 96',W:'4 50'};
+  const lines=dirs.map(d=>`<path d="M50 50 L${ends[d]}"/>`).join('');
+  return `<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round">${lines}</g><circle cx="50" cy="50" r="8" fill="currentColor"/></svg>`;
+}
+const PUZZLE_TYPES={
+  tone:{
+    state:[-1,-1,-1],
+    reset(){this.state=[-1,-1,-1]},
+    render(container,lock,api){
+      container.className='tone-row';
+      api.feedback('Choose a tone for each of the three slots.');
+      for(let i=0;i<3;i++){
+        const b=document.createElement('button');b.type='button';b.className='tone-button';b.dataset.slot=i;b.innerHTML='<b>＋</b><span>SLOT 0'+(i+1)+'</span>';
+        b.onclick=()=>{this.state[i]=(this.state[i]+1)%4;b.classList.add('selected');b.innerHTML=`<b>${toneIcons[this.state[i]]}</b><span>${toneNames[this.state[i]]}</span>`};
+        container.append(b);
+      }
+    },
+    check(state,lock){return state.length===lock.code.length&&state.every((v,i)=>v===lock.code[i])},
+    fail(state){return state.includes(-1)?'Every slot needs a tone.':'No match. Listen to the clue and try again.'}
+  },
+  dial:{
+    state:[1,1,1],
+    reset(){this.state=[1,1,1]},
+    render(container,lock,api){
+      container.className='tone-row';
+      api.feedback('Each promise is numbered. Set all three dials.');
+      const labels=['CLEAN STREET','LOCKED DOOR','QUIET VOICE'];
+      for(let i=0;i<3;i++){
+        const b=document.createElement('button');b.type='button';b.className='dial-button';b.dataset.slot=i;b.innerHTML=`<b>0${this.state[i]}</b><span>${labels[i]}</span>`;
+        b.onclick=()=>{this.state[i]=this.state[i]%6+1;b.innerHTML=`<b>0${this.state[i]}</b><span>${labels[i]}</span>`};
+        container.append(b);
+      }
+    },
+    check(state,lock){return state.every((v,i)=>v===lock.code[i])},
+    fail(){return 'The dials reject the promise. Re-read the clue.'}
+  },
+  circuit:{
+    state:[0,0,0,0],
+    reset(){this.state=[0,0,0,0]},
+    render(container,lock,api){
+      container.className='tone-row circuit';
+      api.feedback('Toggle the four circuits until the pattern matches the clue.');
+      const labels=['OUTER WEST','INNER WEST','CORE','OUTER EAST'];
+      for(let i=0;i<4;i++){
+        const b=document.createElement('button');b.type='button';b.className='switch-button';b.dataset.slot=i;b.innerHTML=`<b>OFF</b><span>${labels[i]}</span>`;
+        b.onclick=()=>{this.state[i]=this.state[i]?0:1;b.classList.toggle('on',!!this.state[i]);b.innerHTML=`<b>${this.state[i]?'ON':'OFF'}</b><span>${labels[i]}</span>`};
+        container.append(b);
+      }
+    },
+    check(state,lock){return state.every((v,i)=>v===lock.code[i])},
+    fail(){return 'The circuit trips. Check which ring should stay dark.'}
+  },
+  pipeConnect:{
+    state:null,
+    reset(){this.state=null},
+    render(container,lock,api){
+      container.className='pipe-board';
+      const type=this;
+      if(!type.state)type.state=pipeStartState(lock);
+      const draw=(trace=pipeTrace(type.state,lock))=>{
+        container.innerHTML='';
+        const flow=document.createElement('div');flow.className='pipe-flow';flow.innerHTML='<span>WEST SOURCE</span><span>EAST OUTPUT</span>';
+        container.append(flow);
+        const grid=document.createElement('div');grid.className='pipe-grid';
+        for(let r=0;r<lock.code.length;r++)for(let c=0;c<lock.code[r].length;c++){
+          const spec=lock.code[r][c],dirs=pipeDirs(spec,type.state[r][c]);
+          const b=document.createElement('button');b.type='button';
+          b.className='pipe-tile'+(dirs.length?'':' empty')+(trace.live.has(r+','+c)?' live':'');
+          b.setAttribute('aria-label',`Rotate ${spec.t} pipe, row ${r+1}, column ${c+1}`);
+          b.innerHTML=pipeSvg(dirs);
+          b.onclick=()=>{
+            type.state[r][c]=(type.state[r][c]+1)%4;
+            const next=pipeTrace(type.state,lock);
+            if(next.done){api.feedback('PATH COMPLETE // POWER FLOWING');draw(next);api.autoCheck();return}
+            draw(next);
+            api.feedback(next.live.size?'Power is moving. Keep rotating.':'Power is cut at the west source.');
+          };
+          grid.append(b);
+        }
+        container.append(grid);
+        const tools=document.createElement('div');tools.className='pipe-tools';
+        const reset=document.createElement('button');reset.type='button';reset.className='pipe-reset';reset.textContent='RESET';
+        reset.onclick=()=>{type.state=pipeStartState(lock);draw();api.feedback('Tap a pipe to rotate it. Connect the west source to the east output.')};
+        tools.append(reset);container.append(tools);
+      };
+      api.feedback('Tap a pipe to rotate it. Connect the west source to the east output.');
+      draw();
+    },
+    check(state,lock){return !!state&&pipeTrace(state,lock).done},
+    fail(){return 'No connection yet. Rotate the pipes until power reaches the east output.'}
+  }
+};
+function lightLockOrbs(ent){for(const m of ent.group.children)if(m.userData.orb)m.material=mats.lit}
+const LOCKS={
+  archive:{id:'archive',type:'tone',title:'ARCHIVE TERMINAL',clue:'A scratched note is taped to the screen: “Pass phrase: MID → LOW → HUSH.”',code:archive.code,hint:'Set the second slot LOW, then follow the scratched sequence exactly.',onSolve(){
+    archive.active=true;lightLockOrbs(archive);pass=true;setObjective(2);showToast('TRANSIT PASS RECOVERED');say(archive.lore);
+  }},
+  relay1:{id:'relay1',type:'tone',title:'TUNE THE RELAY',clue:relay1.clue,code:relay1.code,hint:'For the relay tones, read the clue left to right: LOW → HIGH → HUSH.',onSolve(){
+    relay1.active=true;lightLockOrbs(relay1);solved.add('relay1');setObjective(3);showToast('RELAY 01 // ONLINE');say(relay1.lore+' The Meridian Check is listening.');
+  }},
+  relay2:{id:'relay2',type:'dial',title:'CALIBRATE THE PROMISES',clue:relay2.clue,code:relay2.code,hint:'Set CLEAN STREET to 3, LOCKED DOOR to 1, and QUIET VOICE to 5.',onSolve(){
+    relay2.active=true;lightLockOrbs(relay2);solved.add('relay2');setObjective(5);showToast('RELAY 02 // ONLINE');say(relay2.lore+' The residential lock above the city has released.');
+  }},
+  relay3:{id:'relay3',type:'circuit',title:'ROUTE THE SPIRE',clue:relay3.clue,code:relay3.code,hint:'Only OUTER WEST and OUTER EAST stay ON; INNER WEST and CORE stay OFF.',onSolve(){
+    relay3.active=true;lightLockOrbs(relay3);solved.add('relay3');setObjective(7);showToast('RELAY 03 // ONLINE');say(relay3.lore+' The perimeter gate is drawing power again.');
+  }},
+  perimeter:{id:'perimeter',type:'pipeConnect',title:'PERIMETER RELEASE',clue:'Power from the west must reach the gate in the east.',hint:'Rotate the pipes into one connected line from the west source to the east output. RESET restores the starting layout.',code:[
+    [{t:'empty'},{t:'empty'},{t:'empty'},{t:'empty'}],
+    [{t:'straight',r:0},{t:'corner',r:0},{t:'empty'},{t:'empty'}],
+    [{t:'empty'},{t:'straight',r:0},{t:'empty'},{t:'corner',r:0}],
+    [{t:'empty'},{t:'tee',r:0},{t:'straight',r:0},{t:'corner',r:2}]
+  ],onSolve(){
+    solved.add('perimeter');openPerimeterGate();
+  }}
+};
+let hintCooldown=0,hintTimer=null;
+function puzzleHintText(lock){const type=PUZZLE_TYPES[lock?.type];return lock?.hint||type?.hint||'Use the clue and try again.'}
+function setPuzzleFeedback(text){$('#puzzle-feedback').textContent=text}
 function updateHintCooldown(){
   const btn=$('#puzzle-hint'),label=$('#puzzle-hint-label'),count=$('#puzzle-hint-count');
   if(!btn||!label||!count)return;
@@ -1884,55 +2026,37 @@ function updateHintCooldown(){
   else{btn.disabled=false;label.textContent='REQUEST HINT';count.textContent='READY'}
 }
 function usePuzzleHint(){
-  if(hintCooldown>0||!puzzleEntity)return;
-  $('#puzzle-feedback').textContent=puzzleHintText(puzzleEntity);
+  if(hintCooldown>0||!puzzleLock)return;
+  setPuzzleFeedback(puzzleHintText(puzzleLock));
   hintCooldown=30;updateHintCooldown();clearInterval(hintTimer);
   hintTimer=setInterval(()=>{hintCooldown=Math.max(0,hintCooldown-1);updateHintCooldown();if(hintCooldown===0){clearInterval(hintTimer);hintTimer=null}},1000);
 }
-function openPuzzle(ent){
-  puzzleEntity=ent;document.exitPointerLock?.();tones=[-1,-1,-1];dials=[1,1,1];circuits=[0,0,0,0];
+function openPuzzle(lock){
+  const type=PUZZLE_TYPES[lock?.type];
+  if(!lock||!type)return;
+  puzzleLock=lock;document.exitPointerLock?.();type.reset(lock);
   const body=$('#tone-row');body.innerHTML='';body.className='tone-row';
-  $('#puzzle-title').textContent=ent.type==='archive'?'ARCHIVE TERMINAL':ent.puzzle==='tone'?'TUNE THE RELAY':ent.puzzle==='dial'?'CALIBRATE THE PROMISES':'ROUTE THE SPIRE';
-  $('#puzzle-clue').textContent=ent.type==='archive'?'A scratched note is taped to the screen: “Pass phrase: MID → LOW → HUSH.”':ent.clue;
-  if(ent.puzzle==='tone'){
-    $('#puzzle-feedback').textContent='Choose a tone for each of the three slots.';
-    for(let i=0;i<3;i++){const b=document.createElement('button');b.className='tone-button';b.dataset.slot=i;b.innerHTML='<b>＋</b><span>SLOT 0'+(i+1)+'</span>';b.onclick=()=>cycleTone(i);body.append(b)}
-  }else if(ent.puzzle==='dial'){
-    $('#puzzle-feedback').textContent='Each promise is numbered. Set all three dials.';
-    const labels=['CLEAN STREET','LOCKED DOOR','QUIET VOICE'];
-    for(let i=0;i<3;i++){const b=document.createElement('button');b.className='dial-button';b.dataset.slot=i;b.innerHTML='<b>0'+dials[i]+'</b><span>'+labels[i]+'</span>';b.onclick=()=>cycleDial(i);body.append(b)}
-  }else{
-    body.className='tone-row circuit';
-    $('#puzzle-feedback').textContent='Toggle the four circuits until the pattern matches the clue.';
-    const labels=['OUTER WEST','INNER WEST','CORE','OUTER EAST'];
-    for(let i=0;i<4;i++){const b=document.createElement('button');b.className='switch-button';b.dataset.slot=i;b.innerHTML='<b>OFF</b><span>'+labels[i]+'</span>';b.onclick=()=>toggleCircuit(i);body.append(b)}
-  }
+  $('#puzzle-title').textContent=lock.title;
+  $('#puzzle-clue').textContent=lock.clue;
+  type.render(body,lock,{
+    feedback:setPuzzleFeedback,
+    autoCheck:()=>{if(puzzleLock===lock&&type.check(type.state,lock))completePuzzle(lock)}
+  });
   $('#puzzle-screen').classList.remove('hidden');
   $('#puzzle-hint').onclick=usePuzzleHint;
   updateHintCooldown();
 }
-function cycleTone(i){tones[i]=(tones[i]+1)%4;const b=$(`#tone-row [data-slot="${i}"]`);b.classList.add('selected');b.innerHTML=`<b>${toneIcons[tones[i]]}</b><span>${toneNames[tones[i]]}</span>`}
-function cycleDial(i){dials[i]=dials[i]%6+1;const b=$(`#tone-row [data-slot="${i}"]`);const labels=['CLEAN STREET','LOCKED DOOR','QUIET VOICE'];b.innerHTML=`<b>0${dials[i]}</b><span>${labels[i]}</span>`}
-function toggleCircuit(i){circuits[i]=circuits[i]?0:1;const b=$(`#tone-row [data-slot="${i}"]`);const labels=['OUTER WEST','INNER WEST','CORE','OUTER EAST'];b.classList.toggle('on',!!circuits[i]);b.innerHTML=`<b>${circuits[i]?'ON':'OFF'}</b><span>${labels[i]}</span>`}
-function closePuzzle(){$('#puzzle-screen').classList.add('hidden');puzzleEntity=null}
-function submitPuzzle(){
-  if(!puzzleEntity)return;const ent=puzzleEntity;let ok=false;
-  if(ent.puzzle==='tone'){if(tones.includes(-1)){$('#puzzle-feedback').textContent='Every slot needs a tone.';return}ok=tones.every((v,i)=>v===ent.code[i])}
-  else if(ent.puzzle==='dial'){ok=dials.every((v,i)=>v===ent.code[i])}
-  else ok=circuits.every((v,i)=>v===ent.code[i]);
-  if(!ok){$('#puzzle-feedback').textContent=ent.puzzle==='tone'?'No match. Listen to the clue and try again.':ent.puzzle==='dial'?'The dials reject the promise. Re-read the clue.':'The circuit trips. Check which ring should stay dark.';return}
-  closePuzzle();ent.active=true;
-  for(const m of ent.group.children)if(m.userData.orb)m.material=mats.lit;
-  if(ent.type==='archive'){
-    pass=true;setObjective(2);showToast('TRANSIT PASS RECOVERED');say(ent.lore);
-  }else if(ent===relay1){
-    solved.add(ent.id);setObjective(3);showToast('RELAY 01 // ONLINE');say(ent.lore+' The Meridian Check is listening.');
-  }else if(ent===relay2){
-    solved.add(ent.id);setObjective(5);showToast('RELAY 02 // ONLINE');say(ent.lore+' The residential lock above the city has released.');
-  }else if(ent===relay3){
-    solved.add(ent.id);setObjective(7);showToast('RELAY 03 // ONLINE');say(ent.lore+' The perimeter gate is drawing power again.');
-  }
+function closePuzzle(){$('#puzzle-screen').classList.add('hidden');puzzleLock=null}
+function completePuzzle(lock){
+  closePuzzle();
+  if(typeof lock.onSolve==='function')lock.onSolve(lock);
   updateObjectiveDistance();
+}
+function submitPuzzle(){
+  const lock=puzzleLock;if(!lock)return;
+  const type=PUZZLE_TYPES[lock.type];if(!type)return;
+  if(!type.check(type.state,lock)){setPuzzleFeedback(type.fail?type.fail(type.state,lock):'No match. Try again.');return}
+  completePuzzle(lock);
 }
 $('#puzzle-submit').onclick=submitPuzzle;$('#puzzle-close').onclick=closePuzzle;
 // ----- Cat petting -----
@@ -1957,40 +2081,44 @@ function interact(){
   if(ent.type==='npc'){openDialogue(ent);return}
   if(ent.type==='cat'){petCat(ent.cat);return}
   if(ent.type==='archive'){
-    if(!pass)openPuzzle(ent);
+    if(!pass)openPuzzle(LOCKS.archive);
     else{showToast('TRANSIT PASS: CHECKED');say('The archive gives way to the route outside. Keep following the signal.')}
     return;
   }
   if(ent.type==='relay'){
     if(!pass){showToast('ACCESS DENIED // FIND THE TRANSIT PASS');return}
     if(solved.has(ent.id)){showToast(`${ent.name} // SIGNAL STABLE`);return}
-    openPuzzle(ent);return;
+    openPuzzle(LOCKS[ent.id]);return;
   }
   if(ent.type==='checkpoint'){
     if(!pass){showToast('MERIDIAN CHECK // PASS REQUIRED');say('The barrier wants a pass, and the pass wants a history you do not have yet.');return}
-    if(solved.has('relay1')||objectiveIndex>=4){
+    if(solved.has('relay1')){
       if(objectiveIndex===3){setObjective(4);openChapterGate(gateA,true);showToast('MERIDIAN CHECK // OPEN');say('The barrier lifts for one. Behind it, the pavement is cleaner and the cameras are quieter.')}
       else showToast('MERIDIAN CHECK // PASS VERIFIED');
     }else{showToast('MERIDIAN CHECK // LOWER SIGNAL INCOMPLETE');say('The reader is dark. Wake Relay 01 in the low quarter first.')}
     return;
   }
   if(ent.type==='spireDoor'){
-    if(objectiveIndex===5){setObjective(6);openChapterGate(gateB,true);showToast('SPIRE ACCESS // GRANTED');say('Gold light, cold air, and a lobby that costs more than the street outside.');}
-    else if(objectiveIndex>5)showToast('SPIRE ACCESS // OPEN');
-    else{showToast('SPIRE ACCESS // RELAY 02 REQUIRED');say('The door reads your pass, then asks for the middle tier’s promise.')}
+    if(solved.has('relay2')){
+      if(objectiveIndex===5){setObjective(6);openChapterGate(gateB,true);showToast('SPIRE ACCESS // GRANTED');say('Gold light, cold air, and a lobby that costs more than the street outside.');}
+      else showToast('SPIRE ACCESS // OPEN');
+    }else{showToast('SPIRE ACCESS // RELAY 02 REQUIRED');say('The door reads your pass, then asks for the middle tier’s promise.')}
     return;
   }
   if(ent.type==='gateLever'){
     if(ent===perimeterLever){
       if(perimeterGate.opened){showToast('PERIMETER // OPEN');return}
-      if(solved.size<3){showToast(`RELEASE LEVER // LOCKED // ${solved.size} / 3 RELAYS`);say('Three sockets, three dead lights. The lever will not move until every relay is awake.');return}
+      const done=['relay1','relay2','relay3'].filter(id=>solved.has(id)).length;
+      if(done<3){showToast(`RELEASE LEVER // LOCKED // ${done} / 3 RELAYS`);say('Three sockets, three dead lights. The lever will not move until every relay is awake.');return}
       if(!pass){showToast('ACCESS DENIED // PASS REQUIRED');return}
-      openPerimeterGate();return;
+      if(!solved.has('perimeter'))openPuzzle(LOCKS.perimeter);
+      else openPerimeterGate();
+      return;
     }
     const gate=ent.gate;
     if(!gate)return;
     if(gate.opened){showToast(`${gate.name} // OPEN`);return}
-    const ready=solved.has(gate.requiredRelay)||(gate===gateA?objectiveIndex>=4:objectiveIndex>=5);
+    const ready=solved.has(gate.requiredRelay);
     if(!ready){
       showToast(`${gate.name} // LEVER LOCKED`);
       say(gate===gateA?'The lever is cold. Wake Relay 01 in the low quarter and the counterweight will answer.':'The lever is cold. Calibrate Relay 02 in the Signal House first.');
@@ -1999,9 +2127,11 @@ function interact(){
     openChapterGate(gate);return;
   }
   if(ent.type==='gate'){
-    if(solved.size<3){showToast('GATE LOCKED // SIGNAL NETWORK INCOMPLETE');say('The terminal stays dark. Bring all three relays online first.');return}
+    const done=['relay1','relay2','relay3'].filter(id=>solved.has(id)).length;
+    if(done<3){showToast('GATE LOCKED // SIGNAL NETWORK INCOMPLETE');say('The terminal stays dark. Bring all three relays online first.');return}
     if(!pass){showToast('ACCESS DENIED // PASS REQUIRED');return}
-    if(!perimeterGate.opened)openPerimeterGate();
+    if(!solved.has('perimeter')&&!perimeterGate.opened)openPuzzle(LOCKS.perimeter);
+    else if(!perimeterGate.opened)openPerimeterGate();
     else showToast('GATE // OPEN');
     return;
   }
