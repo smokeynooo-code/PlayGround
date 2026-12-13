@@ -2641,10 +2641,14 @@ function readStore(key,fallback){
   try{const raw=localStorage.getItem(key);return raw?JSON.parse(raw):fallback}catch(e){return fallback}
 }
 function writeStore(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch(e){}}
-const settings={sound:true,sensitivity:1,autosave:true,...readStore(SETTINGS_KEY,{})};
+const settings={sound:true,sensitivity:1,autosave:true,lighting:100,fog:55,orientation:'auto',labels:true,...readStore(SETTINGS_KEY,{})};
 settings.sound=settings.sound!==false;
 settings.autosave=settings.autosave!==false;
+settings.labels=settings.labels!==false;
 settings.sensitivity=Math.max(.5,Math.min(1.6,Number(settings.sensitivity)||1));
+settings.lighting=Math.max(70,Math.min(130,Number(settings.lighting)||100));
+settings.fog=Math.max(0,Math.min(100,Number(settings.fog)||55));
+settings.orientation=['auto','landscape','portrait'].includes(settings.orientation)?settings.orientation:'auto';
 lookSensitivity=settings.sensitivity;
 let saveData=readStore(SAVE_KEY,{slots:[null,null,null],autosave:null});
 if(!saveData||typeof saveData!=='object')saveData={slots:[null,null,null],autosave:null};
@@ -2847,6 +2851,14 @@ function updateSettingsUI(){
   if(slider)slider.value=String(Math.round(lookSensitivity*100));
   const output=$('#setting-sensitivity-value');
   if(output)output.textContent=`${Math.round(lookSensitivity*100)}%`;
+  const lighting=$('#setting-lighting'),lightingValue=$('#setting-lighting-value');
+  if(lighting){lighting.value=String(settings.lighting)}if(lightingValue)lightingValue.textContent=`${settings.lighting}%`;
+  const fog=$('#setting-fog'),fogValue=$('#setting-fog-value');
+  if(fog){fog.value=String(settings.fog)}if(fogValue)fogValue.textContent=`${settings.fog}%`;
+  const orientation=$('#setting-orientation');
+  if(orientation){orientation.textContent=settings.orientation.toUpperCase();orientation.classList.toggle('off',settings.orientation==='auto');orientation.setAttribute('aria-pressed',String(settings.orientation==='landscape'||settings.orientation==='portrait'))}
+  const labels=$('#setting-labels');
+  if(labels){labels.textContent=settings.labels?'ON':'OFF';labels.classList.toggle('off',!settings.labels);labels.setAttribute('aria-pressed',String(settings.labels))}
   updateAutosaveUI();
 }
 function toggleAutosave(){
@@ -2876,6 +2888,13 @@ $('#setting-audio').onclick=()=>{toggleAudio();updateSettingsUI()};
 $('#setting-autosave').onclick=toggleAutosave;
 $('#autosave-toggle').onclick=toggleAutosave;
 $('#setting-sensitivity').oninput=e=>{lookSensitivity=Math.max(.5,Math.min(1.6,Number(e.target.value)/100));settings.sensitivity=lookSensitivity;persistSettings();updateSettingsUI()};
+$('#setting-lighting').oninput=e=>{settings.lighting=Number(e.target.value);persistSettings();applyVisualSettings();updateSettingsUI()};
+$('#setting-fog').oninput=e=>{settings.fog=Number(e.target.value);persistSettings();applyVisualSettings();updateSettingsUI()};
+$('#setting-orientation').onclick=()=>{settings.orientation=settings.orientation==='auto'?'landscape':settings.orientation==='landscape'?'portrait':'auto';document.body.dataset.orientation=settings.orientation;if(settings.orientation==='landscape')screen.orientation?.lock?.('landscape').catch(()=>{});if(settings.orientation==='portrait')screen.orientation?.lock?.('portrait').catch(()=>{});persistSettings();updateSettingsUI()};
+$('#setting-labels').onclick=()=>{settings.labels=!settings.labels;document.body.classList.toggle('hide-field-labels',!settings.labels);persistSettings();updateSettingsUI()};
+$('#cover-continue').onclick=()=>{showMenuPanel('save');$('#start-screen').classList.add('hidden');$('#menu-screen').classList.remove('hidden')};
+$('#cover-settings').onclick=()=>{showMenuPanel('settings');$('#start-screen').classList.add('hidden');$('#menu-screen').classList.remove('hidden')};
+$('#cover-quit').onclick=()=>{try{window.close()}catch(e){}};
 $('#autosave-load').onclick=loadAutosave;
 $('#save-slots').addEventListener('click',e=>{
   const b=e.target.closest('[data-slot-action]');if(!b)return;
@@ -2883,6 +2902,13 @@ $('#save-slots').addEventListener('click',e=>{
   if(action==='save')saveSlot(i);else if(action==='load')loadSlot(i);else if(action==='delete')deleteSlot(i);
 });
 if(!settings.sound)audio.setMuted(true);
+function applyVisualSettings(){
+  document.documentElement.style.setProperty('--city-light',String(settings.lighting/100));
+  document.documentElement.style.setProperty('--cover-fog',String(settings.fog/100));
+  document.body.classList.toggle('hide-field-labels',!settings.labels);
+  document.body.dataset.orientation=settings.orientation;
+}
+applyVisualSettings();
 renderSaveSlots();updateSettingsUI();
 let elapsed=0,mapClock=0,hudClock=0;
 function frame(){
