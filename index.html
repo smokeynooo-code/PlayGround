@@ -72,20 +72,27 @@
       <div class="look-zone" id="look-zone">DRAG TO LOOK</div>
     </div>
 
-    <div class="modal-screen" id="start-screen">
-      <div class="intro-grid">
-        <div class="intro-copy">
-          <div class="intro-kicker"><span></span> A SMALL OPEN-WORLD ADVENTURE</div>
-          <div class="intro-title">THE CITY<br><em>FORGOT</em><br>THE SKY.</div>
-          <p class="intro-desc">A place that keeps everyone safe can still become a cage. Find the signal, cross the perimeter, and see what the city has been hiding.</p>
-          <button class="primary-button" id="start-button"><span>BEGIN YOUR JOURNEY</span><b>↗</b></button>
-          <div class="intro-foot">A STORY ABOUT THE WAY OUT <span>—</span> 20–30 MIN</div>
-        </div>
-        <div class="intro-art">
-          <div class="sun-orb"></div><div class="art-grid"></div><div class="art-building b1"></div><div class="art-building b2"></div><div class="art-building b3"></div><div class="art-building b4"></div><div class="art-wall"></div><div class="art-person"></div><div class="art-coordinates">09° / 41°<br>NO RETURN ZONE</div>
-          <div class="art-caption">“THERE IS A WORLD<br>BEYOND THE WALL.”</div>
+    <div class="modal-screen start-cover" id="start-screen">
+      <div class="cover-sky" aria-hidden="true"><i class="cover-star s1"></i><i class="cover-star s2"></i><i class="cover-star s3"></i><i class="cover-star s4"></i><i class="cover-star s5"></i></div>
+      <div class="cover-city" aria-hidden="true">
+        <div class="cover-building cb1"><i></i><i></i><i></i><i></i></div>
+        <div class="cover-building cb2"><i></i><i></i><i></i></div>
+        <div class="cover-building cb3"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="cover-road"><span class="car c1"></span><span class="car c2"></span><span class="road-light"></span></div>
+      </div>
+      <div class="cover-menu">
+        <div class="cover-kicker"><span></span> OUTSIDE // FIELD SYSTEM 09</div>
+        <h1 class="cover-title">OUTSIDE</h1>
+        <p class="cover-subtitle">A CITY OF QUIET</p>
+        <div class="cover-actions">
+          <button class="cover-action cover-primary" id="start-button"><b>NEW GAME</b><span>Begin from the Low Quarter</span><i>↗</i></button>
+          <button class="cover-action" id="cover-continue"><b>CONTINUE</b><span id="cover-continue-status">Choose a field record</span><i>›</i></button>
+          <button class="cover-action" id="cover-settings"><b>SETTINGS</b><span>Display, audio and controls</span><i>›</i></button>
+          <button class="cover-action cover-quit" id="cover-quit"><b>QUIT</b><span>Leave the field system</span><i>×</i></button>
         </div>
       </div>
+      <div class="cover-status">CIVIC GRID // OFFLINE</div>
+      <div class="alpha-note">In Alpha Progress.</div>
     </div>
 
     <div class="modal-screen hidden" id="puzzle-screen">
@@ -160,6 +167,24 @@
           <div class="setting-row">
             <span><b>AUTOSAVE</b><small>Write a field record every five minutes</small></span>
             <button class="setting-toggle" id="setting-autosave" aria-pressed="true">ON</button>
+          </div>
+          <label class="setting-row" for="setting-lighting">
+            <span><b>LIGHTING</b><small>Night contrast and city lamps</small></span>
+            <input class="setting-range" id="setting-lighting" type="range" min="70" max="130" step="5" value="100">
+            <output id="setting-lighting-value" for="setting-lighting">100%</output>
+          </label>
+          <label class="setting-row" for="setting-fog">
+            <span><b>FOG</b><small>Distance haze and ash density</small></span>
+            <input class="setting-range" id="setting-fog" type="range" min="0" max="100" step="5" value="55">
+            <output id="setting-fog-value" for="setting-fog">55%</output>
+          </label>
+          <div class="setting-row">
+            <span><b>ORIENTATION</b><small>Preferred mobile presentation</small></span>
+            <button class="setting-toggle" id="setting-orientation" aria-pressed="false">AUTO</button>
+          </div>
+          <div class="setting-row">
+            <span><b>FIELD LABELS</b><small>Objective and location overlays</small></span>
+            <button class="setting-toggle" id="setting-labels" aria-pressed="true">ON</button>
           </div>
           <p class="menu-note">Settings are stored on this device. Save slots are independent and can be reset at any time.</p>
         </section>
