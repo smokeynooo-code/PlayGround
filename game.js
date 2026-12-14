@@ -1615,8 +1615,8 @@ function makeCat(def,index){
   const skull=new THREE.Mesh(eyeGeo,bodyM);skull.scale.set(.17,.16,.155);head.add(skull);
   const muzzle=new THREE.Mesh(eyeGeo,whiteM);muzzle.scale.set(.095,.07,.085);muzzle.position.set(0,-.05,.13);head.add(muzzle);
   for(const side of [-1,1]){
-    const ear=cone(head,side*.09,.15,-.005,.052,.14,bodyM,0,side*.14);ear.scale.z=.55;
-    const inner=cone(head,side*.09,.145,.02,.026,.08,pinkM,0,side*.14);inner.scale.z=.4;
+    const ear=cone(head,side*.071,.153,-.005,.027,.14,bodyM,0,side*.07);ear.scale.z=ear.scale.x*.55;
+    const inner=cone(head,side*.071,.149,.017,.012,.078,pinkM,0,side*.07);inner.scale.z=inner.scale.x*.5;
     const w=new THREE.Mesh(eyeGeo,whiteM);w.position.set(side*.072,.038,.14);w.scale.set(.042,.048,.022);head.add(w);
     const ir=new THREE.Mesh(eyeGeo,eyeM);ir.position.set(side*.072,.033,.157);ir.scale.set(.025,.035,.012);head.add(ir);
     const p=new THREE.Mesh(eyeGeo,darkM);p.position.set(side*.072,.033,.166);p.scale.set(.009,.025,.006);head.add(p);
@@ -1728,6 +1728,7 @@ const chapterEnvironment=[
 ];
 const envState={bg:new THREE.Color(chapterEnvironment[0].bg),fog:new THREE.Color(chapterEnvironment[0].fog),density:chapterEnvironment[0].density,hemiSky:new THREE.Color(chapterEnvironment[0].hemiSky),hemiGround:new THREE.Color(chapterEnvironment[0].hemiGround),hemi:chapterEnvironment[0].hemi,sun:new THREE.Color(chapterEnvironment[0].sun),sunI:chapterEnvironment[0].sunI,fill:new THREE.Color(chapterEnvironment[0].fill),fillI:chapterEnvironment[0].fillI,exposure:chapterEnvironment[0].exposure};
 const envTarget={bg:new THREE.Color(),fog:new THREE.Color(),density:1,hemiSky:new THREE.Color(),hemiGround:new THREE.Color(),hemi:1,sun:new THREE.Color(),sunI:1,fill:new THREE.Color(),fillI:1,exposure:1};
+const envPrefs={lighting:100,fog:55};
 function setChapterEnvironment(n,instant=false){
   const c=chapterEnvironment[Math.max(0,Math.min(2,(n||1)-1))];
   envTarget.bg.set(c.bg);envTarget.fog.set(c.fog);envTarget.density=c.density;envTarget.hemiSky.set(c.hemiSky);envTarget.hemiGround.set(c.hemiGround);envTarget.hemi=c.hemi;envTarget.sun.set(c.sun);envTarget.sunI=c.sunI;envTarget.fill.set(c.fill);envTarget.fillI=c.fillI;envTarget.exposure=c.exposure;
@@ -1737,11 +1738,11 @@ function setChapterEnvironment(n,instant=false){
   }
 }
 function applyEnvironment(){
-  scene.background.copy(envState.bg);scene.fog.color.copy(envState.fog);scene.fog.density=envState.density;
+  scene.background.copy(envState.bg);scene.fog.color.copy(envState.fog);scene.fog.density=envState.density*(.45+envPrefs.fog*.01);
   hemi.color.copy(envState.hemiSky);hemi.groundColor.copy(envState.hemiGround);hemi.intensity=envState.hemi;
   sun.color.copy(envState.sun);sun.intensity=envState.sunI;
   fill.color.copy(envState.fill);fill.intensity=envState.fillI;
-  renderer.toneMappingExposure=envState.exposure;
+  renderer.toneMappingExposure=envState.exposure*(.75+envPrefs.lighting*.0025);
 }
 function updateEnvironment(dt){
   const k=1-Math.exp(-dt*.8);
@@ -2168,20 +2169,26 @@ function collectMemories(){
 }
 function checkEnding(){
   if(objectiveIndex===7&&player.position.z<-78&&!gameEnded){
-    gameEnded=true;$('#ending-screen').classList.remove('hidden');document.exitPointerLock?.();
+    gameEnded=true;$('#ending-screen').classList.remove('hidden');document.exitPointerLock?.();applyTorch();
   }
 }
 
 // ----- Input and camera -----
-const keys={};let yaw=.06,pitch=.2,run=false,pointerLocked=false,lookDrag=null,menuOpen=false,lookSensitivity=1;
+const keys={};let yaw=.06,pitch=.2,run=false,pointerLocked=false,lookDrag=null,menuOpen=false,menuFromCover=false,phoneOpen=false,lookSensitivity=1;
 document.addEventListener('keydown',e=>{
   audio.init();
+  if(phoneOpen){
+    if(e.code==='Escape'){e.preventDefault();closePhone()}
+    return;
+  }
   keys[e.code]=true;
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
   if(e.code==='KeyM'&&!e.repeat&&isStarted&&!menuOpen)setMissionCollapsed(!missionCard.classList.contains('collapsed'));
   if(e.code==='KeyK'&&!e.repeat)toggleAudio();
   if(e.code==='KeyE'&&!e.repeat){if(dialogueOpen)advanceDialogue();else if(isStarted&&!menuOpen&&$('#puzzle-screen').classList.contains('hidden'))interact()}
-  if(e.code==='Escape'){if(menuOpen)closeMenu();else if(dialogueOpen)closeDialogue();else if(!$('#puzzle-screen').classList.contains('hidden'))closePuzzle();else if(isStarted)openMenu()}
+  if(e.code==='KeyP'&&!e.repeat&&isStarted&&!menuOpen&&$('#puzzle-screen').classList.contains('hidden')){e.preventDefault();openPhone();return}
+  if(e.code==='KeyN'&&!e.repeat&&isStarted&&!menuOpen&&$('#puzzle-screen').classList.contains('hidden')){e.preventDefault();openPhone('notes');return}
+  if(e.code==='Escape'){if(menuOpen||menuFromCover)closeMenu();else if(dialogueOpen)closeDialogue();else if(!$('#puzzle-screen').classList.contains('hidden'))closePuzzle();else if(isStarted)openMenu()}
 });
 document.addEventListener('keyup',e=>keys[e.code]=false);
 document.addEventListener('pointerlockchange',()=>pointerLocked=document.pointerLockElement===canvas);
@@ -2231,7 +2238,7 @@ $('#interact-touch').addEventListener('pointerdown',e=>{e.preventDefault();audio
 $('#help-button').onclick=()=>{$('#help-screen').classList.remove('hidden');document.exitPointerLock?.()};
 $('#help-close').onclick=()=>$('#help-screen').classList.add('hidden');
 $('#resume-button').onclick=()=>$('#help-screen').classList.add('hidden');
-$('#start-button').onclick=()=>{audio.init();isStarted=true;$('#start-screen').classList.add('hidden');say('You wake in the Low Quarter. Find the Archive, and do not trust the clean streets above.');if(currentChapter===1)showChapter(1)};
+$('#start-button').onclick=()=>{audio.init();isStarted=true;$('#start-screen').classList.add('hidden');say('You wake in the Low Quarter. Find the Archive, and do not trust the clean streets above.');applyTorch();if(currentChapter===1)showChapter(1)};
 $('#restart-button').onclick=()=>location.reload();
 function toggleAudio(){audio.init();audio.setMuted(!audio.muted);settings.sound=!audio.muted;persistSettings();updateSettingsUI()}
 $('#audio-toggle').onclick=toggleAudio;
@@ -2641,13 +2648,14 @@ function readStore(key,fallback){
   try{const raw=localStorage.getItem(key);return raw?JSON.parse(raw):fallback}catch(e){return fallback}
 }
 function writeStore(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch(e){}}
-const settings={sound:true,sensitivity:1,autosave:true,lighting:100,fog:55,orientation:'auto',labels:true,...readStore(SETTINGS_KEY,{})};
+const settings={sound:true,sensitivity:1,autosave:true,lighting:100,fog:55,orientation:'auto',labels:true,torch:false,...readStore(SETTINGS_KEY,{})};
 settings.sound=settings.sound!==false;
 settings.autosave=settings.autosave!==false;
 settings.labels=settings.labels!==false;
-settings.sensitivity=Math.max(.5,Math.min(1.6,Number(settings.sensitivity)||1));
-settings.lighting=Math.max(70,Math.min(130,Number(settings.lighting)||100));
-settings.fog=Math.max(0,Math.min(100,Number(settings.fog)||55));
+settings.torch=settings.torch===true;
+settings.sensitivity=Math.max(.5,Math.min(1.6,Number.isFinite(+settings.sensitivity)?+settings.sensitivity:1));
+settings.lighting=Math.max(70,Math.min(130,Number.isFinite(+settings.lighting)?+settings.lighting:100));
+settings.fog=Math.max(0,Math.min(100,Number.isFinite(+settings.fog)?+settings.fog:55));
 settings.orientation=['auto','landscape','portrait'].includes(settings.orientation)?settings.orientation:'auto';
 lookSensitivity=settings.sensitivity;
 let saveData=readStore(SAVE_KEY,{slots:[null,null,null],autosave:null});
@@ -2736,7 +2744,8 @@ function restoreState(state){
   if(archive.active)for(const c of archive.group.children)if(c.userData.orb)c.material=mats.lit;
   isStarted=false;
   setObjective(Math.max(0,Math.min(objectives.length-1,Number(state.objective)||0)));
-  isStarted=true;gameEnded=false;
+  isStarted=true;gameEnded=false;menuFromCover=false;
+  applyTorch();
   closePuzzle();closeDialogue();
   $('#start-screen').classList.add('hidden');$('#ending-screen').classList.add('hidden');$('#help-screen').classList.add('hidden');
   $('#menu-screen').classList.add('hidden');menuOpen=false;
@@ -2747,13 +2756,13 @@ function restoreState(state){
   return true;
 }
 function saveSlot(i){
-  if(i<0||i>2)return;
+  if(!isStarted||i<0||i>2)return;
   saveData.slots[i]=captureState();
   persistSaves();renderSaveSlots();updateAutosaveUI();
   showToast(`FIELD SLOT 0${i+1} // SAVED`);
 }
 function deleteSlot(i){
-  if(i<0||i>2||!saveData.slots[i])return;
+  if(!isStarted||i<0||i>2||!saveData.slots[i])return;
   if(!confirm(`Reset field slot 0${i+1}? This clears only that save file.`))return;
   saveData.slots[i]=null;
   persistSaves();renderSaveSlots();updateAutosaveUI();
@@ -2797,6 +2806,7 @@ function updateAutosaveUI(){
 function renderSaveSlots(){
   const host=$('#save-slots');
   if(!host)return;
+  const canWrite=isStarted;
   host.innerHTML='';
   for(let i=0;i<3;i++){
     const data=saveData.slots[i],o=data?objectives[Math.max(0,Math.min(objectives.length-1,Number(data.objective)||0))]:null;
@@ -2808,14 +2818,18 @@ function renderSaveSlots(){
       <div class="slot-index">0${i+1}</div>
       <div class="slot-copy"><b>${data?`CH. 0${o.chapter||1} · ${chapter}`:'EMPTY SLOT'}</b><small>${data?`${formatStamp(data.savedAt)} · ${o.title} · ${data.fragments||0} / 3`:'Ready for a new field record.'}</small></div>
       <div class="slot-actions">
-        <button class="slot-action" data-slot-action="save" data-slot-index="${i}">SAVE</button>
+        <button class="slot-action" data-slot-action="save" data-slot-index="${i}" ${canWrite?'':'disabled'}>SAVE</button>
         <button class="slot-action" data-slot-action="load" data-slot-index="${i}" ${data?'':'disabled'}>LOAD</button>
-        <button class="slot-action danger" data-slot-action="delete" data-slot-index="${i}" ${data?'':'disabled'}>RESET</button>
+        <button class="slot-action danger" data-slot-action="delete" data-slot-index="${i}" ${data&&canWrite?'':'disabled'}>RESET</button>
       </div>`;
     host.append(slot);
   }
+  const note=$('#save-note');
+  if(note)note.textContent=canWrite?'Each slot carries its own position, mission state, memories and gates. Deleting a slot clears only that record.':'Choose a field record to continue. Save management is available from the pause menu once you are in the city.';
   updateAutosaveUI();
 }
+function lockOrientation(mode){try{const p=screen.orientation?.lock?.(mode);if(p&&typeof p.catch==='function')p.catch(()=>{})}catch(e){}}
+function unlockOrientation(){try{screen.orientation?.unlock?.()}catch(e){}}
 function showMenuPanel(panel){
   const open=panel==='settings'||panel==='save';
   $('#menu-actions').classList.toggle('hidden',open);
@@ -2825,8 +2839,23 @@ function showMenuPanel(panel){
   if(panel==='save')renderSaveSlots();
   updateSettingsUI();
 }
+function openCoverPanel(panel){
+  menuFromCover=true;
+  showMenuPanel(panel);
+  $('#start-screen').classList.add('hidden');
+  $('#menu-screen').classList.remove('hidden');
+}
+function returnToCover(){
+  menuFromCover=false;menuOpen=false;
+  $('#menu-screen').classList.add('hidden');
+  showMenuPanel('');
+  $('#start-screen').classList.remove('hidden');
+  for(const k in keys)keys[k]=false;
+  for(const k in touchKeys)touchKeys[k]=false;
+}
 function openMenu(panel=''){
   if(!isStarted)return;
+  menuFromCover=false;
   if(dialogueOpen)closeDialogue();
   if(!$('#puzzle-screen').classList.contains('hidden'))closePuzzle();
   menuOpen=true;
@@ -2839,6 +2868,7 @@ function openMenu(panel=''){
   $('#menu-screen').classList.remove('hidden');
 }
 function closeMenu(){
+  if(menuFromCover){returnToCover();return}
   if(!menuOpen)return;
   menuOpen=false;$('#menu-screen').classList.add('hidden');showMenuPanel('');
   for(const k in keys)keys[k]=false;
@@ -2879,10 +2909,10 @@ function autosaveTick(dt){
 }
 $('#menu-button').onclick=()=>openMenu();
 $('#menu-close').onclick=closeMenu;
-$('#menu-continue').onclick=closeMenu;
+$('#menu-continue').onclick=()=>{if(!isStarted){returnToCover();return}closeMenu()};
 $('#menu-settings').onclick=()=>showMenuPanel('settings');
 $('#menu-save').onclick=()=>showMenuPanel('save');
-document.querySelectorAll('[data-menu-back]').forEach(b=>b.onclick=()=>showMenuPanel(''));
+document.querySelectorAll('[data-menu-back]').forEach(b=>b.onclick=()=>{if(menuFromCover)returnToCover();else showMenuPanel('')});
 $('#menu-screen').addEventListener('click',e=>{if(e.target.id==='menu-screen')closeMenu()});
 $('#setting-audio').onclick=()=>{toggleAudio();updateSettingsUI()};
 $('#setting-autosave').onclick=toggleAutosave;
@@ -2890,10 +2920,10 @@ $('#autosave-toggle').onclick=toggleAutosave;
 $('#setting-sensitivity').oninput=e=>{lookSensitivity=Math.max(.5,Math.min(1.6,Number(e.target.value)/100));settings.sensitivity=lookSensitivity;persistSettings();updateSettingsUI()};
 $('#setting-lighting').oninput=e=>{settings.lighting=Number(e.target.value);persistSettings();applyVisualSettings();updateSettingsUI()};
 $('#setting-fog').oninput=e=>{settings.fog=Number(e.target.value);persistSettings();applyVisualSettings();updateSettingsUI()};
-$('#setting-orientation').onclick=()=>{settings.orientation=settings.orientation==='auto'?'landscape':settings.orientation==='landscape'?'portrait':'auto';document.body.dataset.orientation=settings.orientation;if(settings.orientation==='landscape')screen.orientation?.lock?.('landscape').catch(()=>{});if(settings.orientation==='portrait')screen.orientation?.lock?.('portrait').catch(()=>{});persistSettings();updateSettingsUI()};
+$('#setting-orientation').onclick=()=>{settings.orientation=settings.orientation==='auto'?'landscape':settings.orientation==='landscape'?'portrait':'auto';document.body.dataset.orientation=settings.orientation;if(settings.orientation==='landscape')lockOrientation('landscape');else if(settings.orientation==='portrait')lockOrientation('portrait');else unlockOrientation();persistSettings();updateSettingsUI()};
 $('#setting-labels').onclick=()=>{settings.labels=!settings.labels;document.body.classList.toggle('hide-field-labels',!settings.labels);persistSettings();updateSettingsUI()};
-$('#cover-continue').onclick=()=>{showMenuPanel('save');$('#start-screen').classList.add('hidden');$('#menu-screen').classList.remove('hidden')};
-$('#cover-settings').onclick=()=>{showMenuPanel('settings');$('#start-screen').classList.add('hidden');$('#menu-screen').classList.remove('hidden')};
+$('#cover-continue').onclick=()=>openCoverPanel('save');
+$('#cover-settings').onclick=()=>openCoverPanel('settings');
 $('#cover-quit').onclick=()=>{try{window.close()}catch(e){}};
 $('#autosave-load').onclick=loadAutosave;
 $('#save-slots').addEventListener('click',e=>{
@@ -2907,15 +2937,295 @@ function applyVisualSettings(){
   document.documentElement.style.setProperty('--cover-fog',String(settings.fog/100));
   document.body.classList.toggle('hide-field-labels',!settings.labels);
   document.body.dataset.orientation=settings.orientation;
+  envPrefs.lighting=settings.lighting;envPrefs.fog=settings.fog;
+  applyEnvironment();
 }
 applyVisualSettings();
 renderSaveSlots();updateSettingsUI();
+
+// ----- Field handset: notes, torch, contacts, messages and photos -----
+const PHONE_KEY='outside.field-handset.v1';
+const PHONE_PHOTO_POOL=[
+  {id:'roof',title:'ELEVEN QUIET MINUTES',with:'MARA',place:'ARCHIVE ROOF',date:'09.14',sky:'#4c615b',glow:'#e8a765',tint:'#d4ef6a',note:'The grid failed. Nobody screamed. We just looked up.'},
+  {id:'river',title:'THE RIVER STORY',with:'NOMA',place:'SOUTH EMBANKMENT',date:'08.02',sky:'#2c4c50',glow:'#6ec3b1',tint:'#9fe4d4',note:'She said the water sounded like a door left open.'},
+  {id:'market',title:'BREAD AND STATIC',with:'KESH',place:'LOW MARKET',date:'07.19',sky:'#6a5138',glow:'#ff906c',tint:'#ffb196',note:'We split a loaf while the scanners argued with the rain.'},
+  {id:'spire',title:'ABOVE THE LIGHTS',with:'SERAPHINE',place:'AURELIS SPIRE',date:'09.27',sky:'#343c4e',glow:'#e2c477',tint:'#e8ddb5',note:'The city looked smaller from up there. It still does.'},
+  {id:'gate',title:'BEFORE THE GATE',with:'PELL',place:'MERIDIAN CHECK',date:'08.30',sky:'#3b4a45',glow:'#cfe078',tint:'#d4ef6a',note:'Pell held the pass like it might bite.'},
+  {id:'cafe',title:'ONE LAST CUP',with:'DARA',place:'CAFE BELOW',date:'07.03',sky:'#5b4438',glow:'#ffc08a',tint:'#ff9b76',note:'The coffee was terrible. We stayed for an hour.'},
+  {id:'block12',title:'SIGNAL PRACTICE',with:'SABLE',place:'BLOCK 12',date:'06.21',sky:'#40504e',glow:'#a9c0b7',tint:'#d4ef6a',note:'She taught me which windows still answer back.'},
+  {id:'underpass',title:'NO RETURN ZONE',with:'REN',place:'UNDERPASS 4',date:'05.12',sky:'#283b41',glow:'#7fa8b1',tint:'#9dc8d8',note:'Ren said the trick is to keep walking like you belong.'}
+];
+function phoneId(prefix){return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2,5)}`}
+function phoneTime(){const d=new Date();return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`}
+function defaultPhoneThreads(){
+  return [
+    {id:'mara',name:'MARA',role:'ARCHIVE KEEPER',about:'Keeps the old transit archive and remembers what the city edits out. She gave you the first way in.',messages:[
+      {from:'them',text:'The archive is awake. East door, under the dead sign.',time:'06:02'},
+      {from:'them',text:'Write the pass phrase into your handset. Walls remember too much.',time:'06:03'},
+      {from:'me',text:'I am inside. The terminal is listening.',time:'06:08'}
+    ]},
+    {id:'pell',name:'PELL',role:'SIGNAL ENGINEER',about:'A relay engineer who still knows which cables the city forgot to cut. He talks in tones when he is nervous.',messages:[
+      {from:'them',text:'Relay 01 still answers. Listen low before you listen high.',time:'06:15'},
+      {from:'them',text:'If the sequence fights you, clear it and start from the first tone.',time:'06:16'}
+    ]},
+    {id:'noma',name:'NOMA',role:'NEARLY GONE',about:'Lives at the edge of the lower quarter. She remembers the river better than she remembers her own name.',messages:[
+      {from:'them',text:'I can hear the river under the road some nights.',time:'05:48'},
+      {from:'me',text:'I will find the photographs in the archive.',time:'06:20'},
+      {from:'them',text:'Keep the one with the green in it.',time:'06:21'}
+    ]},
+    {id:'kesh',name:'KESH',role:'SCAVENGER',about:'Trades in salvage, bread and rumors. Claims every locked door is just a negotiation that has not started yet.',messages:[
+      {from:'them',text:'If you need a code, write it down. Do not trust your memory after the bells.',time:'06:31'}
+    ]},
+    {id:'seraphine',name:'SERAPHINE',role:'SPIRE DIRECTOR',about:'Keeps the Aurelis Spire running. She has never once described the city as a prison in writing.',messages:[
+      {from:'them',text:'The final circuit is not a lock. It is an argument.',time:'06:40'},
+      {from:'them',text:'Come to the Spire before the city decides you are a malfunction.',time:'06:41'}
+    ]},
+    {id:'unknown',name:'UNKNOWN',role:'NO CARRIER',about:'This contact has no registry entry. The messages arrive even when the handset is switched off.',messages:[
+      {from:'them',text:'YOU ARE STILL INSIDE.',time:'03:14'},
+      {from:'them',text:'PUT THE HANDSET DOWN.',time:'03:14'}
+    ]}
+  ];
+}
+function buildPhoneData(){
+  const photos=PHONE_PHOTO_POOL.slice();
+  for(let i=photos.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[photos[i],photos[j]]=[photos[j],photos[i]]}
+  return {
+    notes:[{id:phoneId('note'),title:'FIELD CODES',body:'Write any code you find here.\n\nRELAY 01 // \nRELAY 02 // \nRELAY 03 // \nPERIMETER // ',updated:Date.now()}],
+    threads:defaultPhoneThreads(),
+    photos:photos.slice(0,5),
+    battery:84
+  };
+}
+let phoneData=readStore(PHONE_KEY,null);
+if(!phoneData||typeof phoneData!=='object')phoneData=buildPhoneData();
+if(!Array.isArray(phoneData.notes))phoneData.notes=buildPhoneData().notes;
+if(!Array.isArray(phoneData.threads)||!phoneData.threads.length)phoneData.threads=defaultPhoneThreads();
+if(!Array.isArray(phoneData.photos)||!phoneData.photos.length)phoneData.photos=buildPhoneData().photos;
+phoneData.notes=phoneData.notes.filter(n=>n&&typeof n==='object').map(n=>({id:n.id||phoneId('note'),title:String(n.title||'UNTITLED NOTE').slice(0,60),body:String(n.body||''),updated:Number(n.updated)||Date.now()}));
+phoneData.threads=phoneData.threads.filter(t=>t&&typeof t==='object'&&t.id).map(t=>({...t,messages:Array.isArray(t.messages)?t.messages.filter(m=>m&&typeof m.text==='string'):[]}));
+phoneData.photos=phoneData.photos.filter(p=>p&&typeof p==='object');
+phoneData.battery=Math.max(1,Math.min(100,Number(phoneData.battery)||84));
+function persistPhone(){writeStore(PHONE_KEY,phoneData)}
+const phoneState={app:'home',noteId:null,threadId:null,contactId:null,photoId:null};
+const PHONE_APPS={home:['FIELD HANDSET','HANDSET'],notes:['LOCAL MEMORY','NOTES'],torch:['AUXILIARY CELL','TORCH'],contacts:['CIVIC DIRECTORY','PEOPLE'],messages:['MESSAGE RELAY','MESSAGES'],photos:['FIELD ARCHIVE','PHOTOS']};
+const escPhone=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// The torch hangs off the camera, so it follows the player's view exactly.
+const torch=new THREE.SpotLight('#ffe4ad',0,34,.5,.55,1.4);
+torch.position.set(.2,-.16,.05);torch.target.position.set(0,-.08,-5);
+camera.add(torch);camera.add(torch.target);scene.add(camera);torch.visible=false;
+function applyTorch(){
+  const on=!!settings.torch&&isStarted&&!gameEnded;
+  torch.visible=on;torch.intensity=on?34:0;
+  document.body.classList.toggle('torch-on',on);
+}
+
+function currentPhoneNote(){return phoneData.notes.find(n=>n.id===phoneState.noteId)||null}
+function currentPhoneThread(){return phoneData.threads.find(t=>t.id===phoneState.threadId)||null}
+function currentPhonePhoto(){return phoneData.photos.find(p=>p.id===phoneState.photoId)||null}
+function goPhoneApp(app){
+  phoneState.app=PHONE_APPS[app]?app:'home';
+  phoneState.threadId=null;phoneState.contactId=null;phoneState.photoId=null;
+  if(phoneState.app==='notes'&&!currentPhoneNote())phoneState.noteId=phoneData.notes[0]?.id||null;
+  renderPhone();
+}
+function openPhoneThread(id){
+  phoneState.app='messages';phoneState.threadId=id;phoneState.contactId=null;phoneState.photoId=null;
+  renderPhone();
+}
+function openPhoneContact(id){
+  phoneState.app='contacts';phoneState.contactId=id;phoneState.threadId=null;phoneState.photoId=null;
+  renderPhone();
+}
+function openPhone(app='home'){
+  if(!isStarted||gameEnded)return;
+  if(menuFromCover){returnToCover();return}
+  if(menuOpen)closeMenu();
+  if(dialogueOpen)closeDialogue();
+  if(!$('#puzzle-screen').classList.contains('hidden'))closePuzzle();
+  phoneOpen=true;
+  phoneState.app=PHONE_APPS[app]?app:'home';phoneState.threadId=null;phoneState.contactId=null;phoneState.photoId=null;
+  if(phoneState.app==='notes')phoneState.noteId=phoneData.notes[0]?.id||null;
+  lookDrag=null;
+  for(const k in keys)keys[k]=false;
+  for(const k in touchKeys)touchKeys[k]=false;
+  document.exitPointerLock?.();
+  audio.init();
+  $('#phone-screen').classList.remove('hidden');
+  $('#phone-clock').textContent=$('#clock').textContent;
+  renderPhone();
+}
+function closePhone(){
+  if(!phoneOpen)return;
+  phoneOpen=false;$('#phone-screen').classList.add('hidden');
+  for(const k in keys)keys[k]=false;
+  for(const k in touchKeys)touchKeys[k]=false;
+}
+function phoneNotice(text){
+  const el=document.createElement('div');el.className='phone-notice';el.textContent=text;
+  $('#phone-screen').append(el);setTimeout(()=>el.remove(),1900);
+}
+function toggleTorch(){
+  settings.torch=!settings.torch;persistSettings();applyTorch();
+  if(phoneOpen&&phoneState.app==='torch')renderPhone();
+  if(phoneOpen)phoneNotice(settings.torch?'TORCH // ON':'TORCH // OFF');
+  else showToast(settings.torch?'HANDSET TORCH // ON':'HANDSET TORCH // OFF');
+}
+function noteItem(note){
+  const preview=note.body.replace(/\s+/g,' ').trim()||'Blank note';
+  return `<button class="phone-note-item${note.id===phoneState.noteId?' active':''}" data-note-id="${escPhone(note.id)}"><b>${escPhone(note.title||'UNTITLED NOTE')}</b><small>${escPhone(preview.slice(0,52))}</small></button>`;
+}
+function renderPhoneHome(){
+  const o=objectives[Math.max(0,Math.min(objectives.length-1,objectiveIndex))]||objectives[0];
+  const apps=[['notes','✎','NOTES','Codes and memory'],['torch','◉','TORCH',settings.torch?'Beam is on':'Light the dark'],['contacts','◍','PEOPLE','Six known voices'],['messages','▤','MESSAGES','Relay threads'],['photos','▧','PHOTOS','Five kept images']];
+  const recent=phoneData.threads.filter(t=>t.id!=='unknown'&&t.messages.length).sort((a,b)=>String(b.messages[b.messages.length-1]?.time||'').localeCompare(String(a.messages[a.messages.length-1]?.time||'')))[0]||phoneData.threads.find(t=>t.messages.length);
+  const last=recent?.messages[recent.messages.length-1];
+  return `<div class="phone-home-view">
+    <div class="phone-hero"><small>FIELD SYSTEM 09</small><h3>Your pocket still works.</h3><p>The city cannot hear this handset. Write down what matters before the bells start again.</p></div>
+    <div class="phone-quick">${apps.map(([id,icon,label,sub])=>`<button data-phone-app="${id}"><i>${icon}</i><b>${label}</b><span>${sub}</span></button>`).join('')}</div>
+    <div class="phone-card"><span>ACTIVE DIRECTIVE</span><b>${escPhone(o.title)}</b><small>${escPhone(o.text)} · ${escPhone(o.desc)}</small></div>
+    ${last?`<button class="phone-card phone-recent" data-thread-id="${escPhone(recent.id)}"><span>LATEST RELAY · ${escPhone(recent.name)}</span><b>${escPhone(last.text)}</b><small>TAP TO OPEN THREAD</small></button>`:''}
+    <div class="phone-card"><span>HANDSET STATUS</span><b>TORCH ${settings.torch?'ON':'OFF'} · CELL ${phoneData.battery}% · MEMORY ${fragments} / 3</b><small>No carrier. Local memory intact.</small></div>
+  </div>`;
+}
+function renderPhoneNotes(){
+  const note=currentPhoneNote();
+  return `<div class="phone-list-head"><span>${phoneData.notes.length} SAVED NOTE${phoneData.notes.length===1?'':'S'}</span><button data-phone-action="new-note">+ NEW NOTE</button></div>
+    <div class="phone-note-list">${phoneData.notes.map(noteItem).join('')||'<div class="phone-empty">No notes yet.</div>'}</div>
+    ${note?`<div class="phone-editor">
+      <input id="phone-note-title" maxlength="60" value="${escPhone(note.title)}" aria-label="Note title" spellcheck="false">
+      <textarea id="phone-note-body" maxlength="4000" placeholder="Write any code, name or phrase here..." spellcheck="false">${escPhone(note.body)}</textarea>
+      <div class="phone-note-foot"><span id="phone-note-count">${note.body.length} CHARACTERS</span><button data-phone-action="delete-note">DELETE NOTE</button></div>
+    </div>`:`<div class="phone-empty">Select a note, or create one for the next code you find.</div>`}`;
+}
+function renderPhoneTorch(){
+  const on=!!settings.torch;
+  return `<div class="phone-torch-view">
+    <button class="phone-torch${on?' on':''}" data-phone-action="toggle-torch" aria-pressed="${on}"><i>◉</i><b>${on?'TORCH ON':'TORCH OFF'}</b><span>${on?'TAP TO POWER DOWN':'TAP TO POWER UP'}</span></button>
+    <div class="phone-card"><span>AUXILIARY CELL</span><b>${phoneData.battery}% REMAINING</b><small>${on?'The beam is steady. Keep the handset pointed at the dark.':'A narrow beam for alleys the streetlamps forgot.'}</small></div>
+    <p class="phone-hint">The torch keeps burning after you pocket the handset. Press <b>P</b> to open it again.</p>
+  </div>`;
+}
+function renderPhoneContacts(){
+  if(phoneState.contactId){
+    const t=phoneData.threads.find(x=>x.id===phoneState.contactId);
+    if(t)return `<button class="phone-back" data-phone-action="contacts">← ALL CONTACTS</button>
+      <div class="phone-contact-card">
+        <div class="phone-avatar">${escPhone(t.name.slice(0,2))}</div>
+        <div><h3>${escPhone(t.name)}</h3><small>${escPhone(t.role)}</small></div>
+        <p>${escPhone(t.about||'No registry notes.')}</p>
+        <div class="phone-contact-actions"><button data-thread-id="${escPhone(t.id)}">MESSAGE</button><button data-phone-action="call">CALL</button></div>
+      </div>`;
+  }
+  return `<div class="phone-list-head"><span>KNOWN VOICES</span><span>${phoneData.threads.length} CONTACTS</span></div>
+    <div class="phone-contact-list">${phoneData.threads.map(t=>`<button class="phone-contact" data-contact-id="${escPhone(t.id)}"><span class="phone-avatar small">${escPhone(t.name.slice(0,2))}</span><span><b>${escPhone(t.name)}</b><small>${escPhone(t.role)}</small></span><i>›</i></button>`).join('')}</div>`;
+}
+function renderPhoneMessages(){
+  const thread=currentPhoneThread();
+  if(thread){
+    return `<button class="phone-back" data-phone-action="messages">← ALL THREADS</button>
+      <div class="phone-thread-head"><span class="phone-avatar small">${escPhone(thread.name.slice(0,2))}</span><div><b>${escPhone(thread.name)}</b><small>${escPhone(thread.role)}</small></div></div>
+      <div class="phone-thread" id="phone-thread-scroll">${thread.messages.map(m=>`<div class="phone-bubble ${m.from==='me'?'me':'them'}"><p>${escPhone(m.text)}</p><small>${escPhone(m.time||'')}</small></div>`).join('')}</div>
+      <div class="phone-quick-replies">${['On my way.','I found something.','Stay where you are.'].map(r=>`<button data-phone-reply="${escPhone(r)}">${escPhone(r)}</button>`).join('')}</div>
+      <form class="phone-composer" data-phone-form="message"><input id="phone-message-input" maxlength="220" placeholder="Write a message..." autocomplete="off"><button type="submit">SEND</button></form>`;
+  }
+  return `<div class="phone-list-head"><span>RELAY THREADS</span><span>NO CARRIER</span></div>
+    <div class="phone-thread-list">${phoneData.threads.map(t=>{const last=t.messages[t.messages.length-1];return `<button class="phone-thread-row" data-thread-id="${escPhone(t.id)}"><span class="phone-avatar small">${escPhone(t.name.slice(0,2))}</span><span><b>${escPhone(t.name)}</b><small>${escPhone(last?last.text:'No messages.')}</small></span><i>›</i></button>`}).join('')}</div>`;
+}
+function photoMarkup(p,large=false){
+  return `<button class="phone-photo${large?' large':''}" data-photo-id="${escPhone(p.id)}" style="--photo-sky:${escPhone(p.sky)};--photo-glow:${escPhone(p.glow)};--photo-tint:${escPhone(p.tint)}">
+    <span class="photo-scene"><i class="photo-sun"></i><i class="photo-skyline"></i><i class="photo-figure you"></i><i class="photo-figure them"></i><i class="photo-grain"></i></span>
+    <span class="photo-meta"><b>${escPhone(p.title)}</b><small>${escPhone(p.with)} · ${escPhone(p.place)}</small></span>
+  </button>`;
+}
+function renderPhonePhotos(){
+  const p=currentPhonePhoto();
+  if(p)return `<button class="phone-back" data-phone-action="photos">← GALLERY</button>${photoMarkup(p,true)}<div class="phone-card"><span>CAPTION</span><b>${escPhone(p.with)} · ${escPhone(p.place)} · ${escPhone(p.date)}</b><small>${escPhone(p.note)}</small></div>`;
+  return `<div class="phone-list-head"><span>KEPT IMAGES</span><span>${phoneData.photos.length} FRAMES</span></div>
+    <div class="phone-photo-grid">${phoneData.photos.map(x=>photoMarkup(x)).join('')}</div>
+    <p class="phone-hint">Some pictures were already in the handset when you woke up.</p>`;
+}
+function renderPhone(){
+  if(!phoneOpen)return;
+  const meta=PHONE_APPS[phoneState.app]||PHONE_APPS.home;
+  let eyebrow=meta[0],title=meta[1];
+  if(phoneState.app==='contacts'&&phoneState.contactId){const t=phoneData.threads.find(x=>x.id===phoneState.contactId);if(t)title=t.name}
+  if(phoneState.app==='messages'&&phoneState.threadId){const t=currentPhoneThread();if(t)title=t.name}
+  if(phoneState.app==='photos'&&phoneState.photoId)title='PHOTO';
+  $('#phone-eyebrow').textContent=eyebrow;$('#phone-title').textContent=title;$('#phone-battery').textContent=`${phoneData.battery}%`;
+  document.querySelectorAll('.phone-dock [data-phone-app]').forEach(b=>b.classList.toggle('active',b.dataset.phoneApp===phoneState.app));
+  const view=$('#phone-app-view');
+  view.innerHTML=phoneState.app==='notes'?renderPhoneNotes():phoneState.app==='torch'?renderPhoneTorch():phoneState.app==='contacts'?renderPhoneContacts():phoneState.app==='messages'?renderPhoneMessages():phoneState.app==='photos'?renderPhonePhotos():renderPhoneHome();
+  if(phoneState.app==='messages'&&phoneState.threadId)requestAnimationFrame(()=>{const s=$('#phone-thread-scroll');if(s)s.scrollTop=s.scrollHeight});
+}
+function sendPhoneMessage(text){
+  const thread=currentPhoneThread(),value=String(text||'').trim();
+  if(!thread||!value)return;
+  thread.messages.push({from:'me',text:value.slice(0,220),time:phoneTime()});
+  persistPhone();renderPhone();
+  requestAnimationFrame(()=>{const i=$('#phone-message-input');i?.focus();const s=$('#phone-thread-scroll');if(s)s.scrollTop=s.scrollHeight});
+  if(thread.id==='unknown'){
+    setTimeout(()=>{
+      const again=phoneData.threads.find(t=>t.id==='unknown');if(!again)return;
+      again.messages.push({from:'them',text:['THE SIGNAL DOES NOT ANSWER.','YOU ARE STILL HOLDING IT.','STOP WRITING BACK.'][again.messages.length%3],time:phoneTime()});
+      persistPhone();if(phoneOpen&&phoneState.app==='messages'&&phoneState.threadId==='unknown')renderPhone();
+    },1400);
+  }
+}
+$('#phone-button').onclick=()=>{if(phoneOpen)closePhone();else openPhone()};
+$('#phone-close').onclick=closePhone;
+$('#phone-home').onclick=()=>{if(phoneState.app==='home')closePhone();else goPhoneApp('home')};
+$('#phone-screen').addEventListener('click',e=>{if(e.target.id==='phone-screen')closePhone()});
+document.querySelectorAll('.phone-dock [data-phone-app]').forEach(b=>b.onclick=()=>goPhoneApp(b.dataset.phoneApp));
+$('#phone-app-view').addEventListener('click',e=>{
+  const appBtn=e.target.closest('[data-phone-app]');
+  if(appBtn){goPhoneApp(appBtn.dataset.phoneApp);return}
+  const noteBtn=e.target.closest('[data-note-id]');
+  if(noteBtn){phoneState.noteId=noteBtn.dataset.noteId;renderPhone();return}
+  const contactBtn=e.target.closest('[data-contact-id]');
+  if(contactBtn){openPhoneContact(contactBtn.dataset.contactId);return}
+  const threadBtn=e.target.closest('[data-thread-id]');
+  if(threadBtn){openPhoneThread(threadBtn.dataset.threadId);return}
+  const photoBtn=e.target.closest('[data-photo-id]');
+  if(photoBtn){phoneState.photoId=photoBtn.dataset.photoId;renderPhone();return}
+  const replyBtn=e.target.closest('[data-phone-reply]');
+  if(replyBtn){sendPhoneMessage(replyBtn.dataset.phoneReply);return}
+  const action=e.target.closest('[data-phone-action]')?.dataset.phoneAction;
+  if(!action)return;
+  if(action==='new-note'){
+    const n={id:phoneId('note'),title:'UNTITLED NOTE',body:'',updated:Date.now()};
+    phoneData.notes.unshift(n);phoneState.noteId=n.id;persistPhone();renderPhone();
+    requestAnimationFrame(()=>$('#phone-note-title')?.select());
+  }else if(action==='delete-note'){
+    if(!phoneState.noteId)return;
+    phoneData.notes=phoneData.notes.filter(n=>n.id!==phoneState.noteId);
+    phoneState.noteId=phoneData.notes[0]?.id||null;persistPhone();renderPhone();
+  }else if(action==='toggle-torch'){toggleTorch()}
+  else if(action==='call'){phoneNotice('CALL FAILED // NO CARRIER')}
+  else if(action==='contacts'||action==='messages'||action==='photos'){goPhoneApp(action)}
+});
+$('#phone-app-view').addEventListener('input',e=>{
+  const note=currentPhoneNote();if(!note)return;
+  if(e.target.id==='phone-note-title')note.title=e.target.value.slice(0,60);
+  else if(e.target.id==='phone-note-body')note.body=e.target.value;
+  else return;
+  note.updated=Date.now();persistPhone();
+  const item=document.querySelector(`.phone-note-item[data-note-id="${note.id}"]`);
+  if(item){const b=item.querySelector('b'),s=item.querySelector('small');if(b)b.textContent=note.title||'UNTITLED NOTE';if(s)s.textContent=(note.body.replace(/\s+/g,' ').trim()||'Blank note').slice(0,52)}
+  const count=$('#phone-note-count');if(count)count.textContent=`${note.body.length} CHARACTERS`;
+});
+$('#phone-app-view').addEventListener('submit',e=>{
+  if(!e.target.matches('[data-phone-form="message"]'))return;
+  e.preventDefault();
+  const input=$('#phone-message-input');
+  sendPhoneMessage(input?.value||'');
+});
 let elapsed=0,mapClock=0,hudClock=0;
 function frame(){
   requestAnimationFrame(frame);
   const rawDt=clock.getDelta();
   const dt=Math.min(rawDt,.1);elapsed+=dt;
-  if(isStarted&&!dialogueOpen&&!menuOpen&&$('#puzzle-screen').classList.contains('hidden')){
+  if(isStarted&&!dialogueOpen&&!menuOpen&&!phoneOpen&&$('#puzzle-screen').classList.contains('hidden')){
     movePlayer(dt);checkInteraction();collectMemories();checkEnding();
     if(!gameEnded)autosaveTick(dt);
   }else if(isStarted){
@@ -2931,6 +3241,7 @@ function frame(){
     setLocation();updateObjectiveDistance();
     if(menuOpen)updateAutosaveClock();
     $('#clock').textContent=`${String(6+Math.floor(elapsed/60)).padStart(2,'0')}:${String(Math.floor(elapsed%60)).padStart(2,'0')}`;
+    if(phoneOpen)$('#phone-clock').textContent=$('#clock').textContent;
     const heading=((Math.round(((yaw*180/Math.PI)%360)+360)%360)+360)%360;
     $('#compass b').textContent=`${String(heading).padStart(3,'0')}°`;
   }
