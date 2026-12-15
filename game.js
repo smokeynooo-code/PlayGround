@@ -294,7 +294,10 @@ for(let i=0;i<8;i++){
 
 // Solid collision volumes. Buildings and cars cannot be walked through.
 const colliders=[];
-function addCollider(x,z,w,d,kind='solid'){colliders.push({x1:x-w/2,x2:x+w/2,z1:z-d/2,z2:z+d/2,kind})}
+function addCollider(x,z,w,d,kind='solid'){const c={x1:x-w/2,x2:x+w/2,z1:z-d/2,z2:z+d/2,kind,open:false};colliders.push(c);return c}
+// Door leaves that swing on their own. Their blockers stay in `colliders` so
+// movement, camera clipping and the field map all agree on what is solid.
+const doors=[];
 function zoneOf(z){return z>10?0:z>-22?1:2}
 const palettes=[
   ['#463f38','#51483d','#3e4a44','#53463f','#37403e'],
@@ -306,6 +309,80 @@ const brightWindowMatrices=[],darkWindowMatrices=[];
 const windowMat=new THREE.MeshStandardMaterial({color:'#8f9c8d',emissive:'#4d6b58',emissiveIntensity:.85,roughness:.5});
 const goldWindowMat=new THREE.MeshStandardMaterial({color:'#d8c28a',emissive:'#a47f35',emissiveIntensity:.95,roughness:.4});
 const darkWindow=new THREE.MeshStandardMaterial({color:'#172729',roughness:.5});
+const clearGlassMat=new THREE.MeshPhysicalMaterial({color:'#b9d8ce',emissive:'#2c4a43',emissiveIntensity:.24,transparent:true,opacity:.26,roughness:.03,metalness:.16,clearcoat:1,clearcoatRoughness:.03,side:THREE.DoubleSide,depthWrite:false});
+const glassDoorMat=new THREE.MeshPhysicalMaterial({color:'#a9cbc2',emissive:'#22443d',emissiveIntensity:.22,transparent:true,opacity:.34,roughness:.04,metalness:.18,clearcoat:1,clearcoatRoughness:.04,side:THREE.DoubleSide,depthWrite:false});
+const puddleMat=new THREE.MeshPhysicalMaterial({color:'#131d1e',metalness:.55,roughness:.24,transparent:true,opacity:.5,clearcoat:.75,clearcoatRoughness:.16,side:THREE.DoubleSide});
+
+// ----- Torn, layered street posters -----
+// Posters are alpha-cut canvas sheets and render as instanced planes, so a
+// whole wall of layered paper costs one draw call per design instead of dozens.
+let posterSeed=271828;
+function prand(){posterSeed=(posterSeed*1664525+1013904223)>>>0;return posterSeed/4294967296}
+const posterStyles=[
+  {bg:'#c8bb93',ink:'#20221b',accent:'#7d3527',band:'#2c332d',head:'CIVIC GRID',sub:'REPORT NONCOMPLIANCE',foot:'AUTHORITY 09'},
+  {bg:'#d8c56f',ink:'#171a16',accent:'#20241e',band:'#38311f',head:'NO ENTRY',sub:'TIER II BEGINS',foot:'PERMIT REQUIRED'},
+  {bg:'#9fb6ad',ink:'#13201d',accent:'#2e5a54',band:'#1d2b2a',head:'WATER',sub:'RATION 04',foot:'ONE CANAL ONLY'},
+  {bg:'#c0c7a4',ink:'#1c2118',accent:'#465a2f',band:'#26301f',head:'RELAY',sub:'LISTEN LOW',foot:'SIGNAL HOUSE 02'},
+  {bg:'#d9cdb0',ink:'#231d18',accent:'#8a3e2c',band:'#332620',head:'MISSING',sub:'LAST SEEN AT THE ARCHIVE',foot:'REWARD // NONE'},
+  {bg:'#d3a06d',ink:'#221a13',accent:'#7e3a24',band:'#34231b',head:'THE CITY',sub:'PROVIDES FOR THOSE',foot:'WHO DO NOT ASK'},
+  {bg:'#b46a57',ink:'#211512',accent:'#2a2320',band:'#38211c',head:'CURFEW',sub:'21:00 SHARP',foot:'STAY INSIDE'},
+  {bg:'#c9b77b',ink:'#1e1a12',accent:'#6e5526',band:'#302818',head:'AURELIS',sub:'THE VIEW IS EARNED',foot:'HEIGHTS // 03'}
+];
+const posterMats=posterStyles.map(s=>{
+  const c=document.createElement('canvas');c.width=192;c.height=256;const x=c.getContext('2d');
+  const pts=[];const edge=(x0,y0,x1,y1,n)=>{for(let i=0;i<n;i++){const t=i/n;pts.push([x0+(x1-x0)*t+(prand()-.5)*7,y0+(y1-y0)*t+(prand()-.5)*7])}};
+  edge(0,0,192,0,9);edge(192,0,192,256,11);edge(192,256,0,256,9);edge(0,256,0,0,11);
+  x.save();x.beginPath();x.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)x.lineTo(pts[i][0],pts[i][1]);x.closePath();x.clip();
+  x.fillStyle=s.bg;x.fillRect(0,0,192,256);
+  x.fillStyle=s.band;x.fillRect(0,0,192,38);
+  x.fillStyle=s.accent;x.fillRect(0,38,192,7);
+  x.fillStyle=s.bg;x.globalAlpha=.22;for(let i=0;i<26;i++)x.fillRect(prand()*192,prand()*256,2+prand()*10,1+prand()*3);x.globalAlpha=1;
+  x.fillStyle=s.ink;x.font='bold 27px sans-serif';x.fillText(s.head,13,78,166);
+  x.font='bold 12px monospace';x.fillText(s.sub,13,100,166);
+  x.fillStyle=s.accent;x.font='bold 10px monospace';x.fillText(s.foot,13,226,166);
+  x.fillStyle=s.ink;for(let i=0;i<4;i++)x.fillRect(13,116+i*13,60+prand()*80,2+prand()*3);
+  x.fillStyle=s.accent;for(let i=0;i<9;i++)x.fillRect(13+i*7,196,3,18);
+  x.fillStyle=s.band;x.fillRect(0,248,192,8);
+  x.globalAlpha=.2;x.fillStyle='#f4ecd4';x.fillRect(0,84,192,3);x.fillRect(0,154,192,3);x.globalAlpha=1;
+  x.restore();
+  x.globalCompositeOperation='destination-out';for(let i=0;i<3;i++){x.beginPath();x.arc(prand()*192,prand()*256,1.5+prand()*4,0,Math.PI*2);x.fill()}x.globalCompositeOperation='source-over';
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;
+  return new THREE.MeshStandardMaterial({map:t,alphaTest:.42,roughness:.96,metalness:0,side:THREE.DoubleSide,emissive:'#0c0e09',emissiveIntensity:.25});
+});
+const posterMatrices=posterMats.map(()=>[]);
+function posterCluster(cx,cy,cz,rotY,spread,count,yJitter=.55){
+  const rx=Math.cos(rotY),rz=-Math.sin(rotY),nx=Math.sin(rotY),nz=Math.cos(rotY);
+  for(let i=0;i<count;i++){
+    const u=(prand()-.5)*spread,y=cy+(prand()-.5)*yJitter,sc=.5+prand()*.55;
+    const px=cx+rx*u+nx*(.012+i*.005),pz=cz+rz*u+nz*(.012+i*.005);
+    const q=new THREE.Quaternion().setFromEuler(new THREE.Euler((prand()-.5)*.07,rotY+(prand()-.5)*.15,(prand()-.5)*.14));
+    const m=new THREE.Matrix4().compose(new THREE.Vector3(px,y,pz),q,new THREE.Vector3(sc,sc*(1.2+prand()*.22),1));
+    posterMatrices[Math.floor(prand()*posterMatrices.length)].push(m);
+  }
+}
+function facadePosters(cx,cz,w,d,axis,sign,y=2.1,count=5,avoidC=null,avoidHalf=0){
+  const rotY=axis==='x'?(sign>0?Math.PI/2:-Math.PI/2):(sign>0?0:Math.PI);
+  const half=axis==='x'?d/2:w/2;
+  let along=(prand()-.5)*Math.max(.6,half*1.1);
+  if(avoidC!==null&&Math.abs(along-avoidC)<avoidHalf+1.05){
+    const side=along<avoidC?-1:1;
+    const room=Math.max(.4,half-avoidHalf-1.2);
+    along=avoidC+side*(avoidHalf+1.05+prand()*room);
+    along=Math.max(-half+.7,Math.min(half-.7,along));
+  }
+  const px=cx+(axis==='x'?sign*(w/2+.07):along),pz=cz+(axis==='z'?sign*(d/2+.07):along);
+  posterCluster(px,y,pz,rotY,1.45,count,.7);
+}
+function buildPosterInstances(){
+  const geo=new THREE.PlaneGeometry(1,1);
+  posterMatrices.forEach((arr,i)=>{
+    if(!arr.length)return;
+    const mesh=new THREE.InstancedMesh(geo,posterMats[i],arr.length);
+    for(let j=0;j<arr.length;j++)mesh.setMatrixAt(j,arr[j]);
+    mesh.instanceMatrix.needsUpdate=true;mesh.castShadow=false;mesh.receiveShadow=false;
+    mesh.computeBoundingSphere();world.add(mesh);
+  });
+}
 function addWindow(g,x,y,z,sx,sy,sz,mat){const matrix=new THREE.Matrix4().compose(new THREE.Vector3(g.position.x+x,y,g.position.z+z),new THREE.Quaternion(),new THREE.Vector3(sx,sy,sz));(mat===darkWindow?darkWindowMatrices:brightWindowMatrices).push(matrix)}
 
 function makeBuilding(x,z,w,d,h,kind=0,collide=true){
@@ -343,6 +420,9 @@ function makeBuilding(x,z,w,d,h,kind=0,collide=true){
     if(kind%2===0)cylinder(g,w*.24,h+2,d*.1,.07,.11,4,mats.gold,6);
     box(g,0,h+.3,0,w*.78,.16,d*.42,mats.ivory,true);
   }
+  // Sun-bleached propaganda layered over the ground-floor facades.
+  if(prand()>.15)facadePosters(x,z,w,d,prand()>.5?'x':'z',prand()>.5?1:-1,1.55+prand()*1.25,3+Math.floor(prand()*4));
+  if(prand()>.55)facadePosters(x,z,w,d,prand()>.5?'x':'z',prand()>.5?1:-1,2.2+prand()*.9,2+Math.floor(prand()*3));
   return g;
 }
 // Four blocks are replaced by enterable civic buildings; one becomes the Spire.
@@ -536,9 +616,67 @@ function interiorLamp(x,z,color='#ffd09a',power=16){
   box(world,x,5.08,z,.42,.06,.42,mats.dark,false);
   const l=new THREE.PointLight(color,power*2.1,16,2);l.position.set(x,3.5,z);scene.add(l);
 }
+function glassWall(cx,cz,w,d,h,alongZ,wallMat,trim){
+  // A wall with a real opening, a glass band and a full-length collision box:
+  // sight and light pass through, the player does not.
+  const len=alongZ?d:w,thick=alongZ?w:d;
+  const winW=Math.min(6.2,Math.max(2.2,len-3)),y0=.95,y1=3.2;
+  const seg=(off,segLen,yCenter,segH)=>{
+    if(segLen<=.02||segH<=.02)return;
+    if(alongZ)box(world,cx,yCenter,cz+off,thick,segH,segLen,wallMat,true);
+    else box(world,cx+off,yCenter,cz,segLen,segH,thick,wallMat,true);
+  };
+  const sides=(len-winW)/2;
+  seg(-(winW/2+sides/2),sides,h/2,h);
+  seg(winW/2+sides/2,sides,h/2,h);
+  seg(0,winW,y0/2,y0);
+  seg(0,winW,(y1+h)/2,h-y1);
+  const py=(y0+y1)/2;
+  if(alongZ){
+    box(world,cx,py,cz,thick*.2,y1-y0,winW-.08,clearGlassMat,false);
+    box(world,cx,py,cz,thick*.46,.09,winW,trim,false);
+    box(world,cx,py,cz,thick*.46,y1-y0,.09,trim,false);
+  }else{
+    box(world,cx,py,cz,winW-.08,y1-y0,thick*.2,clearGlassMat,false);
+    box(world,cx,py,cz,winW,.09,thick*.46,trim,false);
+    box(world,cx,py,cz,.09,y1-y0,thick*.46,trim,false);
+  }
+  addCollider(cx,cz,alongZ?thick:len,alongZ?len:thick,'wall');
+}
+function frontWindow(cx,cz,len,alongZ,thick,h,wallMat,trim){
+  // Street-facing shop windows: solid glass band between a low sill and a
+  // header, mullions every couple of metres, and one continuous collider.
+  const y0=.9,y1=3.15;
+  if(len<.6){ // too narrow — keep it as plain wall
+    if(alongZ)box(world,cx,h/2,cz,thick,h,len,wallMat,true);
+    else box(world,cx,h/2,cz,len,h,thick,wallMat,true);
+    addCollider(cx,cz,alongZ?thick:len,alongZ?len:thick,'wall');
+    return;
+  }
+  const seg=(yCenter,segH,mat,sw,sh,sd)=>box(world,cx,yCenter,cz,sw,sh,sd,mat,false);
+  if(alongZ){
+    seg(y0/2,y0,wallMat,thick,y0,len);
+    seg((y1+h)/2,h-y1,wallMat,thick,h-y1,len);
+    box(world,cx,(y0+y1)/2,cz,.08,y1-y0,len-.14,clearGlassMat,false);
+    box(world,cx,y0-.03,cz,thick*.55,.08,len,trim,false);
+    box(world,cx,y1+.03,cz,thick*.55,.08,len,trim,false);
+    const posts=Math.max(1,Math.round(len/2.1));
+    for(let i=0;i<=posts;i++)box(world,cx,(y0+y1)/2,cz-len/2+(len*i/posts),thick*.55,y1-y0,.07,trim,false);
+  }else{
+    seg(y0/2,y0,wallMat,len,y0,thick);
+    seg((y1+h)/2,h-y1,wallMat,len,h-y1,thick);
+    box(world,cx,(y0+y1)/2,cz,len-.14,y1-y0,.08,clearGlassMat,false);
+    box(world,cx,y0-.03,cz,len,.08,thick*.55,trim,false);
+    box(world,cx,y1+.03,cz,len,.08,thick*.55,trim,false);
+    const posts=Math.max(1,Math.round(len/2.1));
+    for(let i=0;i<=posts;i++)box(world,cx-len/2+(len*i/posts),(y0+y1)/2,cz,.07,y1-y0,thick*.55,trim,false);
+  }
+  addCollider(cx,cz,alongZ?thick:len,alongZ?len:thick,'wall');
+}
 function buildEnterableBuilding(o){
   const {x,z,w,d,h=5.5,doorSide,doorWidth=3.4,doorOffset=0}=o;
   const t=.6;
+  const doorStyle=o.doorStyle==='glass'?'glass':'solid';
   const floor=o.floorMat?toon(o.floorMat.color.getHex()):interiorFloor;
   const wallMat=o.wallMat?toon(o.wallMat.color.getHex()):interiorWall;
   const rugMat=o.rugMat?toon(o.rugMat.color.getHex()):mats.dark;
@@ -547,34 +685,72 @@ function buildEnterableBuilding(o){
   box(world,x,.036,z,w-1.6,.02,d-1.6,rugMat,false);
   for(let i=-1;i<=1;i+=2){box(world,x,2.5,z+i*(d/2+.06),w+.28,.16,.12,trim,false);box(world,x,4.5,z+i*(d/2+.06),w+.34,.12,.12,trim,false);box(world,x+i*(w/2+.06),2.5,z,.12,.16,d+.28,trim,false);box(world,x+i*(w/2+.06),4.5,z,.12,.12,d+.34,trim,false)}
   const wall=(cx,cz,sw,sd)=>{box(world,cx,h/2,cz,sw,h,sd,wallMat,true);addCollider(cx,cz,sw,sd,'wall')};
-  wall(x,z-d/2+t/2,w,t);wall(x,z+d/2-t/2,w,t);
+  // Build the two walls without the doorway; the door face is assembled in the
+  // branch below so the opening is a genuine gap, not a decorative layer.
+  if(doorSide==='+x'||doorSide==='-x'){wall(x,z-d/2+t/2,w,t);wall(x,z+d/2-t/2,w,t)}
+  else{wall(x-w/2+t/2,z,t,d-2*t);wall(x+w/2-t/2,z,t,d-2*t)}
   if(doorSide==='+x'||doorSide==='-x'){
-    const sideX=doorSide==='+x'?x-w/2+t/2:x+w/2-t/2;wall(sideX,z,t,d-2*t);
+    const sideX=doorSide==='+x'?x-w/2+t/2:x+w/2-t/2;glassWall(sideX,z,t,d-2*t,h,true,wallMat,trim);
     const faceX=doorSide==='+x'?x+w/2-t/2:x-w/2+t/2;const dc=z+doorOffset;
-    wall(faceX,(z-d/2+t+dc-doorWidth/2)/2,t,Math.max(.2,dc-doorWidth/2-(z-d/2+t)));
-    wall(faceX,(dc+doorWidth/2+z+d/2-t)/2,t,Math.max(.2,z+d/2-t-(dc+doorWidth/2)));
+    frontWindow(faceX,(z-d/2+t+dc-doorWidth/2)/2,Math.max(.2,dc-doorWidth/2-(z-d/2+t)),true,t,h,wallMat,trim);
+    frontWindow(faceX,(dc+doorWidth/2+z+d/2-t)/2,Math.max(.2,z+d/2-t-(dc+doorWidth/2)),true,t,h,wallMat,trim);
     box(world,faceX,(h+3.2)/2,dc,t,h-3.2,doorWidth,wallMat,true);
     box(world,faceX,3.25,dc-doorWidth/2-.09,.26,.2,doorWidth+.48,mats.rust,true);box(world,faceX,3.25,dc+doorWidth/2+.09,.26,.2,doorWidth+.48,mats.rust,true);
     box(world,faceX,3.28,dc,.24,.16,doorWidth+.55,mats.rust,false);
     const out=doorSide==='+x'?1:-1;box(world,faceX+out*.72,3.55,dc,1.5,.18,doorWidth+1.1,mats.dark,true);
     neonSign(o.sign.text,doorSide==='+x'?x+w/2+.05:x-w/2-.05,4.45,dc,doorSide==='+x'?Math.PI/2:-Math.PI/2,o.sign.color,o.sign.width||5.4,1.05);
     const dl=new THREE.PointLight(o.sign.color,8,10,2);dl.position.set(faceX+out*1.2,3.2,dc);scene.add(dl);
+    const leafW=doorWidth-.18,leafH=3.08,hingeZ=dc-doorWidth/2+.08;
+    const pivot=new THREE.Group();pivot.position.set(faceX,0,hingeZ);pivot.userData.dynamic=true;world.add(pivot);
+    if(doorStyle==='glass'){
+      box(pivot,0,leafH/2,leafW/2,.09,leafH,leafW,glassDoorMat,false);
+      box(pivot,0,.07,leafW/2,.16,.14,leafW,trim,false);box(pivot,0,leafH-.07,leafW/2,.16,.14,leafW,trim,false);
+      box(pivot,0,leafH/2,.05,.16,leafH,.12,trim,false);box(pivot,0,leafH/2,leafW-.05,.16,leafH,.12,trim,false);
+      box(pivot,0,1.08,leafW-.22,.2,.05,.3,mats.gold,false);
+    }else{
+      box(pivot,0,leafH/2,leafW/2,.12,leafH,leafW,o.doorMat||trim,true);
+      box(pivot,0,1.08,leafW-.2,.18,.06,.32,mats.gold,false);
+    }
+    const blocker=addCollider(faceX,dc,.34,doorWidth,'door');
+    doors.push({pivot,blocker,rotSign:doorSide==='+x'?1:-1,x:faceX,z:dc,amount:0});
   }else{
-    const sideZ=doorSide==='+z'?z-d/2+t/2:z+d/2-t/2;wall(x,sideZ,w-2*t,t);
+    const sideZ=doorSide==='+z'?z-d/2+t/2:z+d/2-t/2;glassWall(x,sideZ,w-2*t,t,h,false,wallMat,trim);
     const faceZ=doorSide==='+z'?z+d/2-t/2:z-d/2+t/2;const dc=x+doorOffset;
-    wall((x-w/2+t+dc-doorWidth/2)/2,faceZ,Math.max(.2,dc-doorWidth/2-(x-w/2+t)),t);
-    wall((dc+doorWidth/2+x+w/2-t)/2,faceZ,Math.max(.2,x+w/2-t-(dc+doorWidth/2)),t);
+    frontWindow((x-w/2+t+dc-doorWidth/2)/2,faceZ,Math.max(.2,dc-doorWidth/2-(x-w/2+t)),false,t,h,wallMat,trim);
+    frontWindow((dc+doorWidth/2+x+w/2-t)/2,faceZ,Math.max(.2,x+w/2-t-(dc+doorWidth/2)),false,t,h,wallMat,trim);
     box(world,dc,(h+3.2)/2,faceZ,doorWidth,h-3.2,t,wallMat,true);
     box(world,dc-doorWidth/2-.09,3.25,faceZ,doorWidth+.48,.2,.26,mats.rust,true);box(world,dc+doorWidth/2+.09,3.25,faceZ,doorWidth+.48,.2,.26,mats.rust,true);
     box(world,dc,3.28,faceZ,doorWidth+.55,.16,.24,mats.rust,false);
     const out=doorSide==='+z'?1:-1;box(world,dc,3.55,faceZ+out*.72,doorWidth+1.1,.18,1.5,mats.dark,true);
     neonSign(o.sign.text,dc,4.45,doorSide==='+z'?z+d/2+.05:z-d/2-.05,doorSide==='+z'?0:Math.PI,o.sign.color,o.sign.width||5.4,1.05);
     const dl=new THREE.PointLight(o.sign.color,8,10,2);dl.position.set(dc,3.2,faceZ+out*1.2);scene.add(dl);
+    const leafW=doorWidth-.18,leafH=3.08,hingeX=dc+doorWidth/2-.08;
+    const pivot=new THREE.Group();pivot.position.set(hingeX,0,faceZ);pivot.userData.dynamic=true;world.add(pivot);
+    if(doorStyle==='glass'){
+      box(pivot,0,leafH/2,-leafW/2,.09,leafH,leafW,glassDoorMat,false);
+      box(pivot,0,.07,-leafW/2,.16,.14,leafW,trim,false);box(pivot,0,leafH-.07,-leafW/2,.16,.14,leafW,trim,false);
+      box(pivot,0,leafH/2,-.05,.16,leafH,.12,trim,false);box(pivot,0,leafH/2,-leafW+.05,.16,leafH,.12,trim,false);
+      box(pivot,0,1.08,-leafW+.22,.2,.05,.3,mats.gold,false);
+    }else{
+      box(pivot,0,leafH/2,-leafW/2,.12,leafH,leafW,o.doorMat||trim,true);
+      box(pivot,0,1.08,-leafW+.2,.18,.06,.32,mats.gold,false);
+    }
+    const blocker=addCollider(dc,faceZ,doorWidth,.34,'door');
+    doors.push({pivot,blocker,rotSign:doorSide==='+z'?1:-1,x:dc,z:faceZ,amount:0});
   }
   box(world,x,h+.05,z,w+.02,.24,d+.02,o.roofMat||toon('#39413e'),true);
   for(let i=-1;i<=1;i++)box(world,x,h+.2,z+i*(d/3),w,.22,.22,mats.rust,false);
   for(let i=-1;i<=1;i++)box(world,x+i*(w/3),h+.2,z,.22,.22,d,mats.rust,false);
   box(world,x,h+.36,z-d/2,w+.1,.55,.25,mats.dark,false);box(world,x,h+.36,z+d/2,w+.1,.55,.25,mats.dark,false);
+  const sideAxis=(doorSide==='+x'||doorSide==='-x')?'z':'x';
+  const doorAxis=(doorSide==='+x'||doorSide==='-x')?'x':'z';
+  const doorSign=doorSide[0]==='+'?1:-1;
+  // Paper on the entrance face, kept clear of the doorway itself.
+  facadePosters(x,z,w,d,doorAxis,doorSign,1.9+prand()*.55,3+Math.floor(prand()*3),doorOffset,doorWidth/2);
+  // A second pile around the corner, so facades never read as a flat repeat.
+  if(prand()>.2)facadePosters(x,z,w,d,sideAxis,prand()>.5?1:-1,1.75+prand()*.8,2+Math.floor(prand()*3));
+  if(prand()>.55)facadePosters(x,z,w,d,doorAxis,doorSign,1.35+prand()*.4,2+Math.floor(prand()*2),doorOffset,doorWidth/2);
+  if(prand()>.5)facadePosters(x,z,w,d,sideAxis,prand()>.5?1:-1,2.4+prand()*.5,2+Math.floor(prand()*2));
   const built={x,z,w,d,h,name:o.sign.text,wallMat,doorSide,doorWidth,doorOffset,signColor:o.sign.color};interiors.push(built);return built;
 }
 function propCollider(x,z,w,d){addCollider(x,z,w,d)}
@@ -610,12 +786,17 @@ function interiorDetail(b,opts={}){
     box(world,cx,h-.42-len/2,cz,.026,len,.026,mats.dark,false);
     if(i%3===0){const bulb=sphere(world,cx,h-.42-len,cz,.07,i%2?mats.lit:mats.orange);bulb.material.emissiveIntensity=1.1}
   }
-  // Wall conduit and old posters.
+  // Wall conduit and overlapping poster layers pinned to the inner faces.
   for(const side of [-1,1]){
     cylinder(world,x+side*(w/2-.42),h*.45,minZ+1.1,.042,.042,h*.72,mats.rust,6);
-    for(let i=0;i<2;i++){
-      const pz=minZ+1.6+i*(d-3)/1.6;
-      if(rand()>.35)box(world,x+side*(w/2-.33),2.35,pz,.035,.8,.55,i%2?mats.orange:mats.lit,false);
+    if(doorSide==='+x'||doorSide==='-x'){
+      const pz=z+side*(d/2-.612),rotY=side>0?Math.PI:0;
+      posterCluster(x+(prand()-.5)*(w*.4),2.35,pz,rotY,2.6,4+Math.floor(prand()*3),.7);
+      if(prand()>.4)posterCluster(x+(prand()-.5)*(w*.5),1.35,pz,rotY,1.8,2+Math.floor(prand()*2),.4);
+    }else{
+      const px=x+side*(w/2-.612),rotY=side>0?-Math.PI/2:Math.PI/2;
+      posterCluster(px,2.35,z+(prand()-.5)*(d*.4),rotY,2.6,4+Math.floor(prand()*3),.7);
+      if(prand()>.4)posterCluster(px,1.35,z+(prand()-.5)*(d*.5),rotY,1.8,2+Math.floor(prand()*2),.4);
     }
   }
   // Scattered papers and flattened cartons.
@@ -861,7 +1042,7 @@ function shoppingCart(x,z){
 }
 
 // Chapter one: Transit Archive — cramped public memory.
-const archiveHouse=buildEnterableBuilding({x:-27,z:14,w:22,d:16,h:5.4,doorSide:'+x',doorWidth:3.4,sign:{text:'TRANSIT ARCHIVE',color:'#ffb37e',width:6.2},wallMat:new THREE.MeshStandardMaterial({color:'#5d5d52',roughness:.97}),floorMat:new THREE.MeshStandardMaterial({color:'#414843',roughness:.95}),trimMat:mats.rust,rugMat:new THREE.MeshStandardMaterial({color:'#4e4638',roughness:1})});
+const archiveHouse=buildEnterableBuilding({x:-27,z:14,w:22,d:16,h:5.4,doorSide:'+x',doorWidth:3.4,doorStyle:'solid',sign:{text:'TRANSIT ARCHIVE',color:'#ffb37e',width:6.2},wallMat:new THREE.MeshStandardMaterial({color:'#5d5d52',roughness:.97}),floorMat:new THREE.MeshStandardMaterial({color:'#414843',roughness:.95}),trimMat:mats.rust,rugMat:new THREE.MeshStandardMaterial({color:'#4e4638',roughness:1})});
 for(let i=0;i<7;i++){const x=-36.3+i*2.35;shelfUnit(x,7.1,2.1,2.7,mats.rust,5)}
 for(let i=0;i<4;i++){const z=8.8+i*2.4;box(world,-37.1,1.15,z,1.15,2.2,1.7,mats.dark,true);for(let j=0;j<4;j++)box(world,-36.55,.6+j*.5,z,.05,.28,1.35,mats.lit,false)}
 box(world,-25,1.0,18.4,3.4,.16,1.5,mats.concrete,true);box(world,-25,.48,18.4,2.8,.12,1.1,mats.dark,true);
@@ -872,7 +1053,7 @@ box(world,-19.8,.85,11.2,1.4,1.5,1.2,mats.dark,true);box(world,-19.8,1.65,11.2,1
 interiorLamp(-31.5,13.6,'#ffc88f');interiorLamp(-22,13.7,'#ffb87d');interiorLamp(-33,18,'#d7a06d',10);
 
 // Chapter two: Signal House — clean, monitored middle-tier office.
-const signalHouse=buildEnterableBuilding({x:29,z:3,w:22,d:16,h:5.2,doorSide:'-x',doorWidth:3.4,sign:{text:'THE SIGNAL HOUSE',color:'#9fe4d4',width:6.5},wallMat:new THREE.MeshStandardMaterial({color:'#4c5956',roughness:.97}),floorMat:new THREE.MeshStandardMaterial({color:'#3d4747',roughness:.95}),trimMat:mats.concrete,rugMat:new THREE.MeshStandardMaterial({color:'#4c5b56',roughness:1})});
+const signalHouse=buildEnterableBuilding({x:29,z:3,w:22,d:16,h:5.2,doorSide:'-x',doorWidth:3.4,doorStyle:'glass',sign:{text:'THE SIGNAL HOUSE',color:'#9fe4d4',width:6.5},wallMat:new THREE.MeshStandardMaterial({color:'#4c5956',roughness:.97}),floorMat:new THREE.MeshStandardMaterial({color:'#3d4747',roughness:.95}),trimMat:mats.concrete,rugMat:new THREE.MeshStandardMaterial({color:'#4c5b56',roughness:1})});
 box(world,29,2.0,-4.2,13,2.8,.3,mats.dark,true);
 for(let i=0;i<9;i++){box(world,23.6+i*1.35,2.1,-4.0,1.1,.78,.08,mats.glass,false);box(world,23.6+i*1.35,2.1,-4.06,1.0,.62,.03,i%3?mats.neon:mats.orange,false)}
 for(let i=0;i<3;i++){const x=24.5+i*4.2;box(world,x,.78,-1.6,3.4,.16,1.1,mats.dark,true);box(world,x,.4,-1.6,3,.7,.8,mats.concrete,true);box(world,x,1.12,-1.8,.7,.5,.65,mats.glass,false)}
@@ -884,7 +1065,7 @@ const signalDoorLight=new THREE.PointLight('#8fe0d0',6,9,2);signalDoorLight.posi
 const archiveDoorLight=new THREE.PointLight('#ff9e68',6,9,2);archiveDoorLight.position.set(-15.1,3.1,14);scene.add(archiveDoorLight);
 
 // Chapter one: Market 09 — crowded shelves and cold cabinets.
-const supermarket=buildEnterableBuilding({x:-51,z:27,w:20,d:18,h:5.6,doorSide:'-z',doorWidth:3.6,sign:{text:'MARKET 09',color:'#bfe8a2',width:5.2},wallMat:new THREE.MeshStandardMaterial({color:'#52624f',roughness:.96}),floorMat:new THREE.MeshStandardMaterial({color:'#777768',roughness:.95}),trimMat:mats.rust,rugMat:new THREE.MeshStandardMaterial({color:'#6b6a58',roughness:1})});
+const supermarket=buildEnterableBuilding({x:-51,z:27,w:20,d:18,h:5.6,doorSide:'-z',doorWidth:3.6,doorStyle:'glass',sign:{text:'MARKET 09',color:'#bfe8a2',width:5.2},wallMat:new THREE.MeshStandardMaterial({color:'#52624f',roughness:.96}),floorMat:new THREE.MeshStandardMaterial({color:'#777768',roughness:.95}),trimMat:mats.rust,rugMat:new THREE.MeshStandardMaterial({color:'#6b6a58',roughness:1})});
 for(let row=0;row<5;row++){
   const z=23.2+row*2.35;
   shelfUnit(-51,z,8.8,1.7,row%2?mats.rust:mats.dark,4);
@@ -900,7 +1081,7 @@ plant(-44,34.6,.7);rug(-51,20.7,5,1.6,'#5c5b4b');
 interiorLamp(-51,27.6,'#bee99e',18);interiorLamp(-56,22,'#d5d9b0',8);
 
 // Chapter one: Civic Police — authority running on old orders.
-const police=buildEnterableBuilding({x:-51,z:52,w:19,d:17,h:6.2,doorSide:'-z',doorWidth:3.2,sign:{text:'CIVIC POLICE',color:'#9dc8d8',width:5.8},wallMat:new THREE.MeshStandardMaterial({color:'#46575a',roughness:.96}),floorMat:new THREE.MeshStandardMaterial({color:'#484f50',roughness:.95}),trimMat:mats.concrete,rugMat:new THREE.MeshStandardMaterial({color:'#3f4a4c',roughness:1})});
+const police=buildEnterableBuilding({x:-51,z:52,w:19,d:17,h:6.2,doorSide:'-z',doorWidth:3.2,doorStyle:'glass',sign:{text:'CIVIC POLICE',color:'#9dc8d8',width:5.8},wallMat:new THREE.MeshStandardMaterial({color:'#46575a',roughness:.96}),floorMat:new THREE.MeshStandardMaterial({color:'#484f50',roughness:.95}),trimMat:mats.concrete,rugMat:new THREE.MeshStandardMaterial({color:'#3f4a4c',roughness:1})});
 box(world,-55,.82,48.4,4.2,1.5,1.25,mats.dark,true);box(world,-55,1.63,48.4,3.9,.14,.95,mats.rust,false);box(world,-55,.6,47.9,1.2,.9,.8,mats.concrete,true);propCollider(-55,48.4,4.2,1.25);
 for(let i=0;i<4;i++)box(world,-59.4,.55,45.4+i*2.5,1.2,.65,1.1,mats.dark,true);
 box(world,-45.2,2.1,47.4,.16,3.4,7.4,mats.dark,true);
@@ -912,7 +1093,7 @@ box(world,-56,1.0,42.9,2.2,.1,1.2,mats.concrete,true);
 interiorLamp(-55,45.8,'#c4d8d8',9);interiorLamp(-47,52,'#9ac9db',13);
 
 // Chapter two: Post Office — the city's second, quieter surveillance.
-const postOffice=buildEnterableBuilding({x:51,z:27,w:20,d:18,h:5.5,doorSide:'-z',doorWidth:3.4,sign:{text:'POST OFFICE',color:'#e3c77d',width:5.5},wallMat:new THREE.MeshStandardMaterial({color:'#666052',roughness:.96}),floorMat:new THREE.MeshStandardMaterial({color:'#56544a',roughness:.95}),trimMat:mats.concrete,rugMat:new THREE.MeshStandardMaterial({color:'#5a5443',roughness:1})});
+const postOffice=buildEnterableBuilding({x:51,z:27,w:20,d:18,h:5.5,doorSide:'-z',doorWidth:3.4,doorStyle:'solid',sign:{text:'POST OFFICE',color:'#e3c77d',width:5.5},wallMat:new THREE.MeshStandardMaterial({color:'#666052',roughness:.96}),floorMat:new THREE.MeshStandardMaterial({color:'#56544a',roughness:.95}),trimMat:mats.concrete,rugMat:new THREE.MeshStandardMaterial({color:'#5a5443',roughness:1})});
 for(let i=0;i<11;i++){for(let j=0;j<7;j++){box(world,42.5,1.0+j*.55,21+i*1.25,.35,.42,.95,mats.rust,false)}}
 for(let i=0;i<4;i++){const x=44.5+i*3.4;box(world,x,1.0,34.2,3,1.9,.9,mats.rust,true);for(let j=0;j<3;j++)box(world,x,.6+j*.55,33.7,2.5,.3,.08,mats.dark,false)}
 box(world,58.6,.85,26.5,2.4,1.4,7.2,mats.dark,true);box(world,58.6,1.62,26.5,2.1,.14,6.8,mats.rust,false);propCollider(58.6,26.5,2.4,7.2);
@@ -923,7 +1104,7 @@ box(world,43.6,.7,35.1,1.2,1.2,1.1,mats.dark,true);box(world,43.6,1.28,35.1,1,.0
 interiorLamp(51,24,'#e2c77a',15);interiorLamp(57,32,'#cdb476',8);
 
 // Chapter one: House 18 — one warm room in a cold tier.
-const residence=buildEnterableBuilding({x:51,z:52,w:20,d:17,h:5.4,doorSide:'-z',doorWidth:2.8,sign:{text:'HOUSE 18',color:'#ffc08a',width:4.4},wallMat:new THREE.MeshStandardMaterial({color:'#62605a',roughness:.96}),floorMat:new THREE.MeshStandardMaterial({color:'#5a5549',roughness:.95}),trimMat:mats.rust,rugMat:new THREE.MeshStandardMaterial({color:'#6a5140',roughness:1})});
+const residence=buildEnterableBuilding({x:51,z:52,w:20,d:17,h:5.4,doorSide:'-z',doorWidth:2.8,doorStyle:'solid',sign:{text:'HOUSE 18',color:'#ffc08a',width:4.4},wallMat:new THREE.MeshStandardMaterial({color:'#62605a',roughness:.96}),floorMat:new THREE.MeshStandardMaterial({color:'#5a5549',roughness:.95}),trimMat:mats.rust,rugMat:new THREE.MeshStandardMaterial({color:'#6a5140',roughness:1})});
 box(world,56.6,.38,47.2,4.0,.5,2.35,mats.concrete,true);box(world,56.6,.78,47.2,3.9,.28,2.25,mats.lit,false);box(world,56.6,1.0,46.2,3.8,.5,.4,mats.rust,true);propCollider(56.6,47.2,4,2.35);
 box(world,45.6,.73,52.6,3.2,.15,1.8,mats.rust,true);for(const p of [[44.4,51.8],[44.4,53.4],[46.8,51.8],[46.8,53.4]]){box(world,p[0],.4,p[1],.18,.75,.18,mats.dark,true)}
 box(world,45,.62,58.9,6.4,1.1,1.2,mats.dark,true);box(world,45,1.18,58.9,6.1,.1,1,mats.concrete,false);sphere(world,45,1.35,58.9,.16,mats.lit);
@@ -935,7 +1116,7 @@ plant(59,45.4,.8);rug(50,50.5,7,4,'#6a5140');
 interiorLamp(51,51.6,'#ffc07f',16);interiorLamp(56,46,'#ffb66d',8);
 
 // Chapter three: Aurelis Spire — the tier that owns the view.
-const spire=buildEnterableBuilding({x:28,z:-52,w:19,d:18,h:6.4,doorSide:'+z',doorWidth:3.4,sign:{text:'AURELIS SPIRE',color:'#e9d79a',width:6.4},wallMat:new THREE.MeshStandardMaterial({color:'#9a9c92',roughness:.86}),floorMat:new THREE.MeshStandardMaterial({color:'#b7b5a6',roughness:.72}),trimMat:mats.gold,rugMat:new THREE.MeshStandardMaterial({color:'#6d4b42',roughness:1})});
+const spire=buildEnterableBuilding({x:28,z:-52,w:19,d:18,h:6.4,doorSide:'+z',doorWidth:3.4,doorStyle:'glass',sign:{text:'AURELIS SPIRE',color:'#e9d79a',width:6.4},wallMat:new THREE.MeshStandardMaterial({color:'#9a9c92',roughness:.86}),floorMat:new THREE.MeshStandardMaterial({color:'#b7b5a6',roughness:.72}),trimMat:mats.gold,rugMat:new THREE.MeshStandardMaterial({color:'#6d4b42',roughness:1})});
 for(const cx of [21.2,34.8])for(const cz of [-47,-52,-57]){cylinder(world,cx,3.2,cz,.35,.42,6.4,mats.ivory,10);box(world,cx,6.3,cz,.95,.2,.95,mats.gold,false);box(world,cx,.16,cz,1.1,.22,1.1,mats.gold,false);addCollider(cx,cz,.95,.95,'prop')}
 box(world,28,3.1,-57.6,9,.35,3.6,mats.ivory,true);box(world,28,3.32,-57.6,8.5,.12,3.1,mats.gold,false);
 box(world,28,.36,-57.4,7.6,.58,3.8,mats.dark,true);box(world,28,.68,-57.4,7.2,.1,3.4,mats.gold,false);propCollider(28,-57.4,7.6,3.8);
@@ -974,6 +1155,17 @@ interiorDetail(signalHouse,{papers:16,theme:'mid',avoid:[[29,-4.2,14,1.1],[24.5,
 interiorDetail(postOffice,{papers:20,theme:'mid',avoid:[[42.5,27.2,1.1,14],[49.6,34.2,10,1.3],[58.6,26.5,2.7,7.7],[50,23.3,11,1.1],[54.5,22.4,1.1,5],[50.2,31.3,6.6,1.1],[46.2,19.3,2.5,1.1],[56.4,19.3,2.5,1.1],[46.8,28.4,2.1,1.3],[43.6,35.1,1.5,1.5],[59.4,33.8,1.2,2]]});
 interiorDetail(residence,{papers:18,theme:'low',avoid:[[56.6,47.2,4.3,2.7],[45.6,52.6,3.5,2.1],[45,58.9,6.6,1.4],[57.8,59.3,2.1,1.1],[43.6,49.8,1.4,2.9],[42.6,55.6,.6,3.1],[50,50.5,7,4],[50.6,56.9,3.1,1.5],[50.4,54.2,2,1.1],[50.4,51.9,1.8,.9],[54.9,56.4,1.3,1.3],[54.6,59.2,5.3,1],[59,54.6,1.1,1.1],[43.3,52.6,1,3],[47.9,52.6,1,3]]});
 interiorDetail(spire,{papers:14,theme:'high',avoid:[[21.2,-47,1.1,1.1],[21.2,-52,1.1,1.1],[21.2,-57,1.1,1.1],[34.8,-47,1.1,1.1],[34.8,-52,1.1,1.1],[34.8,-57,1.1,1.1],[28,-57.6,9.3,4],[28,-50,2.4,11.8],[21.8,-49.2,1.7,3.5],[21.8,-52.6,1.7,2.7],[35,-48.4,1.8,3.7],[23.6,-55.2,1.5,1.5],[23.6,-46.8,1.5,3.1],[26.2,-46.8,1.9,1.1],[28.6,-45,1.3,1.3],[32.4,-53.8,3.5,3],[22.4,-58.8,1.4,2.4],[37,-58.9,1.2,1.1],[31,-58.9,1.9,.9],[19.4,-44.6,1.2,1.2],[36.8,-44.4,1.2,1.2]]});
+
+// Wet patches catch the handset beam and lamp light, making the streets read as
+// reflective without adding a second render pass.
+for(let i=0;i<36;i++){
+  const x=-60+prand()*120,z=-60+prand()*120;
+  if(insideInterior(x,z,.45)||(Math.abs(x)<6.6&&Math.abs(z)<6.6))continue;
+  const p=new THREE.Mesh(new THREE.CircleGeometry(.4+prand()*.8,16),puddleMat);
+  p.rotation.x=-Math.PI/2;p.rotation.z=prand()*Math.PI;p.position.set(x,.024,z);
+  p.scale.set(1,.55+prand()*.8,1);p.receiveShadow=false;world.add(p);
+}
+buildPosterInstances();
 
 
 // ----- Exterior street dressing: places to sit, shelters, carpets and clutter -----
@@ -2188,7 +2380,17 @@ document.addEventListener('keydown',e=>{
   if(e.code==='KeyE'&&!e.repeat){if(dialogueOpen)advanceDialogue();else if(isStarted&&!menuOpen&&$('#puzzle-screen').classList.contains('hidden'))interact()}
   if(e.code==='KeyP'&&!e.repeat&&isStarted&&!menuOpen&&$('#puzzle-screen').classList.contains('hidden')){e.preventDefault();openPhone();return}
   if(e.code==='KeyN'&&!e.repeat&&isStarted&&!menuOpen&&$('#puzzle-screen').classList.contains('hidden')){e.preventDefault();openPhone('notes');return}
-  if(e.code==='Escape'){if(menuOpen||menuFromCover)closeMenu();else if(dialogueOpen)closeDialogue();else if(!$('#puzzle-screen').classList.contains('hidden'))closePuzzle();else if(isStarted)openMenu()}
+  if(e.code==='Escape'){
+    // Escape steps back one level at a time: settings/save panels return to the
+    // pause menu, the pause menu closes to the city, and cover panels return to
+    // the cover instead of silently swallowing the key.
+    const panelOpen=!$('#menu-settings-panel').classList.contains('hidden')||!$('#menu-save-panel').classList.contains('hidden');
+    if(menuOpen&&panelOpen)showMenuPanel('');
+    else if(menuOpen||menuFromCover)closeMenu();
+    else if(dialogueOpen)closeDialogue();
+    else if(!$('#puzzle-screen').classList.contains('hidden'))closePuzzle();
+    else if(isStarted)openMenu();
+  }
 });
 document.addEventListener('keyup',e=>keys[e.code]=false);
 document.addEventListener('pointerlockchange',()=>pointerLocked=document.pointerLockElement===canvas);
@@ -2515,6 +2717,19 @@ function animateHumans(dt,t){
 }
 for(const e of entities)if(e.type==='npc')e.rig.body.userData.baseY=e.rig.body.position.y;
 // ----- World animation -----
+function updateDoors(dt){
+  for(const d of doors){
+    const dx=player.position.x-d.x,dz=player.position.z-d.z,dist=Math.hypot(dx,dz);
+    const want=isStarted&&!gameEnded&&dist<3.5?1:0;
+    d.amount+=(want-d.amount)*(1-Math.exp(-dt*(want?7.2:3.6)));
+    if(Math.abs(want-d.amount)<.004)d.amount=want;
+    const e=d.amount*d.amount*(3-2*d.amount);
+    d.pivot.rotation.y=d.rotSign*Math.PI*.52*e;
+    // Keep the doorway passable whenever the leaf is open enough, and never
+    // close it on someone standing in the threshold.
+    d.blocker.open=e>.3||dist<1.45;
+  }
+}
 function updateWorld(dt,t){
   if(dialogueOpen)positionDialogueBubble();
   for(const e of entities){
@@ -2643,11 +2858,18 @@ function updatePerf(rawDt){
   else if(fps>57&&renderScale<1){renderScale=Math.min(1,renderScale+.05);applyRenderScale()}
 }
 // ----- Menu, settings, field slots and autosave -----
-const SAVE_KEY='outside.field-saves.v1',SETTINGS_KEY='outside.field-settings.v1';
+const SAVE_KEY='outside.field-saves.v1',SAVE_BACKUP_KEY='outside.field-saves.v1.bak',SETTINGS_KEY='outside.field-settings.v1';
 function readStore(key,fallback){
   try{const raw=localStorage.getItem(key);return raw?JSON.parse(raw):fallback}catch(e){return fallback}
 }
-function writeStore(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch(e){}}
+let storageWarned=false;
+function writeStore(key,value){
+  try{localStorage.setItem(key,JSON.stringify(value));return true}
+  catch(e){
+    if(!storageWarned&&typeof showToast==='function'){storageWarned=true;showToast('FIELD STORAGE // WRITE FAILED')}
+    return false;
+  }
+}
 const settings={sound:true,sensitivity:1,autosave:true,lighting:100,fog:55,orientation:'auto',labels:true,torch:false,...readStore(SETTINGS_KEY,{})};
 settings.sound=settings.sound!==false;
 settings.autosave=settings.autosave!==false;
@@ -2658,14 +2880,21 @@ settings.lighting=Math.max(70,Math.min(130,Number.isFinite(+settings.lighting)?+
 settings.fog=Math.max(0,Math.min(100,Number.isFinite(+settings.fog)?+settings.fog:55));
 settings.orientation=['auto','landscape','portrait'].includes(settings.orientation)?settings.orientation:'auto';
 lookSensitivity=settings.sensitivity;
-let saveData=readStore(SAVE_KEY,{slots:[null,null,null],autosave:null});
+let saveData=readStore(SAVE_KEY,null);
+if(!saveData||typeof saveData!=='object')saveData=readStore(SAVE_BACKUP_KEY,null);
 if(!saveData||typeof saveData!=='object')saveData={slots:[null,null,null],autosave:null};
 if(!Array.isArray(saveData.slots))saveData.slots=[null,null,null];
 saveData.slots=saveData.slots.slice(0,3);
 while(saveData.slots.length<3)saveData.slots.push(null);
 if(!Object.prototype.hasOwnProperty.call(saveData,'autosave'))saveData.autosave=null;
+let activeSlot=-1;
+try{if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
 let autosaveTimer=300;
-function persistSaves(){writeStore(SAVE_KEY,saveData)}
+function persistSaves(){
+  const ok=writeStore(SAVE_KEY,saveData);
+  writeStore(SAVE_BACKUP_KEY,saveData);
+  return ok;
+}
 function persistSettings(){settings.sensitivity=lookSensitivity;writeStore(SETTINGS_KEY,settings)}
 function formatStamp(ms){
   if(!ms)return '—';
@@ -2757,6 +2986,7 @@ function restoreState(state){
 }
 function saveSlot(i){
   if(!isStarted||i<0||i>2)return;
+  activeSlot=i;
   saveData.slots[i]=captureState();
   persistSaves();renderSaveSlots();updateAutosaveUI();
   showToast(`FIELD SLOT 0${i+1} // SAVED`);
@@ -2765,12 +2995,14 @@ function deleteSlot(i){
   if(!isStarted||i<0||i>2||!saveData.slots[i])return;
   if(!confirm(`Reset field slot 0${i+1}? This clears only that save file.`))return;
   saveData.slots[i]=null;
+  if(activeSlot===i)activeSlot=-1;
   persistSaves();renderSaveSlots();updateAutosaveUI();
   showToast(`FIELD SLOT 0${i+1} // RESET`);
 }
 function loadSlot(i){
   if(i<0||i>2||!saveData.slots[i])return;
   if(!restoreState(saveData.slots[i])){showToast('FIELD SLOT // UNREADABLE');return}
+  activeSlot=i;
   audio.init();closeMenu();
   showToast(`FIELD SLOT 0${i+1} // RESTORED`);
   say('The field record settles back into place. The city remembers where you left it.');
@@ -2778,10 +3010,23 @@ function loadSlot(i){
 function loadAutosave(){
   if(!saveData.autosave)return;
   if(!restoreState(saveData.autosave)){showToast('AUTOSAVE // UNREADABLE');return}
+  activeSlot=-1;
   audio.init();closeMenu();
   showToast('AUTOSAVE // RESTORED');
   say('The city returns exactly where the last field record closed.');
 }
+// The browser can close, background or evict a tab at any time. Write the live
+// state on the way out so Continue never falls back to an older record.
+function writeFieldRecord(){
+  if(!isStarted||gameEnded)return;
+  const snap=captureState();
+  saveData.autosave=snap;
+  if(activeSlot>=0)saveData.slots[activeSlot]=snap;
+  persistSaves();
+}
+window.addEventListener('pagehide',writeFieldRecord);
+window.addEventListener('beforeunload',writeFieldRecord);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')writeFieldRecord()});
 function updateAutosaveClock(){
   const detail=$('#autosave-detail'),foot=$('#menu-autosave-state');
   if(!detail)return;
@@ -3010,13 +3255,31 @@ const phoneState={app:'home',noteId:null,threadId:null,contactId:null,photoId:nu
 const PHONE_APPS={home:['FIELD HANDSET','HANDSET'],notes:['LOCAL MEMORY','NOTES'],torch:['AUXILIARY CELL','TORCH'],contacts:['CIVIC DIRECTORY','PEOPLE'],messages:['MESSAGE RELAY','MESSAGES'],photos:['FIELD ARCHIVE','PHOTOS']};
 const escPhone=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-// The torch hangs off the camera, so it follows the player's view exactly.
-const torch=new THREE.SpotLight('#ffe4ad',0,34,.5,.55,1.4);
-torch.position.set(.2,-.16,.05);torch.target.position.set(0,-.08,-5);
-camera.add(torch);camera.add(torch.target);scene.add(camera);torch.visible=false;
+// The torch is carried in the player's hand: it lights the three metres around
+// them, throws a strong central cone and fades out by its outer distance. Wet
+// ground, glass and metal catch the specular highlight, so the beam reflects.
+const torch=new THREE.SpotLight('#ffe7bd',0,8,.34,.38,1.4);
+torch.castShadow=false;
+const torchFill=new THREE.PointLight('#ffdba6',0,4.2,2);
+scene.add(torch);scene.add(torch.target);scene.add(torchFill);
+torch.visible=false;torchFill.visible=false;
+function updateTorchPose(){
+  if(!torch.visible)return;
+  const cp=Math.cos(pitch),fx=-Math.sin(yaw)*cp,fz=-Math.cos(yaw)*cp,fy=-Math.sin(pitch);
+  const hx=player.position.x+fx*.22,hz=player.position.z+fz*.22,hy=1.62;
+  torch.position.set(hx,hy,hz);
+  // Aim into the ground a few metres ahead so the beam reads as a pool of
+  // light around the player, then fades out before its eight-metre limit.
+  torch.target.position.set(hx+fx*4.2,Math.max(.08,hy+fy*4.2-1.3),hz+fz*4.2);
+  torch.target.updateMatrixWorld();
+  torchFill.position.set(hx,hy-.2,hz);
+}
 function applyTorch(){
   const on=!!settings.torch&&isStarted&&!gameEnded;
-  torch.visible=on;torch.intensity=on?34:0;
+  torch.visible=on;torchFill.visible=on;
+  torch.intensity=on?14:0;
+  torchFill.intensity=on?.6:0;
+  updateTorchPose();
   document.body.classList.toggle('torch-on',on);
 }
 
@@ -3225,13 +3488,14 @@ function frame(){
   requestAnimationFrame(frame);
   const rawDt=clock.getDelta();
   const dt=Math.min(rawDt,.1);elapsed+=dt;
+  updateDoors(dt);
   if(isStarted&&!dialogueOpen&&!menuOpen&&!phoneOpen&&$('#puzzle-screen').classList.contains('hidden')){
     movePlayer(dt);checkInteraction();collectMemories();checkEnding();
     if(!gameEnded)autosaveTick(dt);
   }else if(isStarted){
     playerMotion.speed=0;updatePlayerPose(dt,false,0);
   }
-  updateCamera(dt);updateEnvironment(dt);
+  updateCamera(dt);updateTorchPose();updateEnvironment(dt);
   if(!menuOpen)updateWorld(dt,elapsed);
   updateNearbyLights(dt);
   mapClock-=dt;if(mapClock<=0){mapClock=.1;drawMap()}
@@ -3254,4 +3518,4 @@ function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMa
 window.addEventListener('resize',resize);
 camera.position.set(0,5,24);camera.lookAt(0,1,15);drawMap();frame();
 // Temporary validation hook (removed after smoke testing).
-window.__dbg={player,entities,interiors,cats,birds,colliders,setObjective,openPuzzle,submitPuzzle,interact,petCat,relay1,relay2,relay3,checkpoint,spireDoor,archive,camera,keys,movePlayer,gateA,gateB,perimeterGate,perimeterLever,audio,scene,renderer,batchStats,saveSlot,loadSlot,deleteSlot,captureState,restoreState,autosaveTick,get menuOpen(){return menuOpen},get autosaveTimer(){return autosaveTimer},set autosaveTimer(v){autosaveTimer=v},get yaw(){return yaw},set yaw(v){yaw=v},get pitch(){return pitch},set pitch(v){pitch=v},get pass(){return pass},get objectiveIndex(){return objectiveIndex},get solved(){return solved},teleport:(x,z)=>{player.position.set(x,0,z);},get nearby(){return nearby}};
+window.__dbg={player,entities,interiors,cats,birds,colliders,doors,setObjective,openPuzzle,submitPuzzle,interact,petCat,relay1,relay2,relay3,checkpoint,spireDoor,archive,camera,keys,movePlayer,gateA,gateB,perimeterGate,perimeterLever,audio,scene,renderer,batchStats,saveSlot,loadSlot,deleteSlot,captureState,restoreState,autosaveTick,torch,torchFill,updateDoors,updateCamera,updateTorchPose,updateNearbyLights,settings,applyTorch,get menuOpen(){return menuOpen},get autosaveTimer(){return autosaveTimer},set autosaveTimer(v){autosaveTimer=v},get activeSlot(){return activeSlot},get yaw(){return yaw},set yaw(v){yaw=v},get pitch(){return pitch},set pitch(v){pitch=v},get pass(){return pass},get objectiveIndex(){return objectiveIndex},get solved(){return solved},teleport:(x,z)=>{player.position.set(x,0,z);},get nearby(){return nearby}};
